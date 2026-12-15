@@ -1,0 +1,1922 @@
+'use strict';
+
+const api = window.passvault;
+
+/* ============================== 状态 ============================== */
+
+const state = {
+  createMode: false,
+  entries: [],
+  categories: [],
+  settings: { autoLockMinutes: 5, clipboardSeconds: 20, glassAlpha: 0.55 },
+  filter: 'all',
+  query: '',
+  selectedId: null,
+  editingId: null,
+  view: 'empty',
+  deleteArmed: false
+};
+
+const FALLBACK_CATEGORIES = [
+  { id: 'login', name: '登录' },
+  { id: 'card', name: '银行卡' },
+  { id: 'note', name: '安全笔记' },
+  { id: 'other', name: '其他' }
+];
+
+/** 分类 id → 名称 */
+function categoryName(id) {
+  const found = state.categories.find((c) => c.id === id);
+  return found ? found.name : '其他';
+}
+
+const AVATAR_COLORS = [
+  '#4A5D6B', '#6B5A48', '#566050', '#6A4F55',
+  '#5F5A48', '#47575F'
+];
+
+/* ============================== 工具 ============================== */
+
+const $ = (id) => document.getElementById(id);
+
+function show(node) { if (node) node.classList.remove('hidden'); }
+function hide(node) { if (node) node.classList.add('hidden'); }
+
+async function call(fn, ...args) {
+  const res = await fn(...args);
+  if (!res || !res.ok) {
+    const err = new Error(res?.error || '操作失败');
+    err.code = res?.code;
+    throw err;
+  }
+  return res.data;
+}
+
+function toast(message, duration = 2200) {
+  const stack = $('toast-stack');
+  const node = document.createElement('div');
+  node.className = 'toast';
+  node.textContent = message;
+  stack.appendChild(node);
+  setTimeout(() => {
+    node.classList.add('out');
+    setTimeout(() => node.remove(), 260);
+  }, duration);
+}
+
+function colorFor(text) {
+  let hash = 0;
+  for (const ch of text) hash = (hash * 31 + ch.charCodeAt(0)) >>> 0;
+  return AVATAR_COLORS[hash % AVATAR_COLORS.length];
+}
+
+function initialOf(text) {
+  const trimmed = (text || '').trim();
+  return trimmed ? [...trimmed][0] : '?';
+}
+
+function setAvatar(node, text) {
+  node.textContent = initialOf(text);
+  node.style.background = colorFor(text || '?');
+}
+
+function formatTime(iso) {
+  if (!iso) return '—';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '—';
+  const pad = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+/* ============================== 玻璃透明度 ============================== */
+
+const GLASS_MIN = 0.08;
+const GLASS_MAX = 0.88;
+
+let glassAlphaValue = 0.55;
+let wallpaperActive = false;
+/** 防抖保存，拖动滑块时不用每次都写保险库 */
+let glassSaveTimer = null;
+
+function applyGlassAlpha(value) {
+  const alpha = Math.min(GLASS_MAX, Math.max(GLASS_MIN, Number(value) || 0.55));
+  glassAlphaValue = alpha;
+  document.documentElement.style.setProperty('--glass-alpha', alpha);
+
+  // 玻璃调得越透，背景越花，字体越容易看不清。
+  // 低于阈值时给玻璃面板里的文字加一层白色弥散光晕（见 CSS .glass-lowalpha），
+  // 这样玻璃可以很通透，字体在任何壁纸上都保持清晰。
+  document.documentElement.classList.toggle('glass-lowalpha', alpha < 0.38);
+
+  // 抽屉（设置 / 邮箱）玻璃浓度联动：用户调得越透，抽屉也越透。
+  // 范围 0.55–0.80，配合 backdrop-filter 强磨砂，玻璃既通透、文字又压得住。
+  const drawerAlpha = Math.round((0.55 + ((alpha - 0.08) / 0.80) * 0.22) * 100) / 100;
+  document.documentElement.style.setProperty('--drawer-alpha', String(drawerAlpha));
+
+  try {
+    // 缓存到本地，这样锁屏界面在解锁前也能用上次的透明度
+    localStorage.setItem('passvault.glassAlpha', String(alpha));
+  } catch {
+    /* 隐私模式下可能不可用，忽略 */
+  }
+  return alpha;
+}
+
+/** 把透明度写回保险库（防抖 300ms）。用户设多少就是多少，绝不改回去。 */
+function queueSaveGlassAlpha(alpha) {
+  state.settings.glassAlpha = alpha;
+  clearTimeout(glassSaveTimer);
+  glassSaveTimer = setTimeout(() => {
+    call(api.updateSettings, { glassAlpha: alpha }).catch((err) => toast(err.message));
+  }, 300);
+}
+
+/** 立即落盘（change 事件用，清掉防抖计时器） */
+function flushSaveGlassAlpha(alpha) {
+  clearTimeout(glassSaveTimer);
+  state.settings.glassAlpha = alpha;
+  call(api.updateSettings, { glassAlpha: alpha }).catch((err) => toast(err.message));
+}
+
+function restoreGlassAlpha() {
+  try {
+    const saved = localStorage.getItem('passvault.glassAlpha');
+    if (saved) applyGlassAlpha(saved);
+  } catch {
+    /* 忽略 */
+  }
+}
+
+/* ============================== 密码强度 ============================== */
+
+function estimateStrength(password) {
+  if (!password) return { bits: 0, level: 0, label: '' };
+
+  let pool = 0;
+  if (/[a-z]/.test(password)) pool += 26;
+  if (/[A-Z]/.test(password)) pool += 26;
+  if (/[0-9]/.test(password)) pool += 10;
+  if (/[^a-zA-Z0-9]/.test(password)) pool += 32;
+
+  const bits = password.length * Math.log2(Math.max(pool, 2));
+  const unique = new Set(password).size;
+  // 大量重复字符（如 aaaaaaaa）实际强度远低于公式值
+  const penalty = unique / password.length < 0.5 ? bits * 0.6 : bits;
+
+  let level;
+  let label;
+  if (penalty < 40) { level = 1; label = '很弱'; }
+  else if (penalty < 60) { level = 2; label = '弱'; }
+  else if (penalty < 80) { level = 3; label = '一般'; }
+  else if (penalty < 100) { level = 4; label = '强'; }
+  else { level = 5; label = '很强'; }
+
+  return { bits: Math.round(penalty), level, label };
+}
+
+// 强度色也压低饱和度，避免在一片暖灰里跳出一根荧光绿
+const STRENGTH_COLORS = ['#E7E5E0', '#A33A32', '#B0713A', '#8A7A2E', '#4F7A5E', '#3D6B52'];
+
+function renderStrength(password, fillEl, labelEl) {
+  const wrapper = fillEl.closest('.strength');
+  const root = document.documentElement;
+
+  // 没输入时不显示空进度条，否则看着像一条莫名其妙的分割线
+  if (!password) {
+    if (wrapper) wrapper.classList.add('is-empty');
+    fillEl.style.width = '0';
+    labelEl.textContent = '';
+    root.style.setProperty('--aurora-color', 'rgba(120,180,200,0.55)');
+    root.style.setProperty('--aurora-color2', 'rgba(150,130,200,0.40)');
+    return;
+  }
+  if (wrapper) wrapper.classList.remove('is-empty');
+
+  const { level, label } = estimateStrength(password);
+  fillEl.style.width = `${(level / 5) * 100}%`;
+  fillEl.style.background = STRENGTH_COLORS[level];
+  labelEl.textContent = label;
+  labelEl.style.color = level ? STRENGTH_COLORS[level] : '';
+
+  // 极光背景随密码强度变色（弱偏红 → 强偏青）
+  root.style.setProperty('--aurora-color', level ? STRENGTH_COLORS[level] : 'rgba(120,180,200,0.55)');
+  root.style.setProperty('--aurora-color2', level ? STRENGTH_COLORS[Math.min(5, level + 1)] : 'rgba(150,130,200,0.40)');
+}
+
+/* ============================== 视觉效果（视觉玩具） ============================== */
+
+const EFFECTS_DEFAULTS = {
+  aurora: true,
+  auroraLevel: 40,
+  tilt: true,
+  tiltDeg: 6,
+  reveal: true,
+  sound: false,
+  soundVolume: 50
+};
+let effects = { ...EFFECTS_DEFAULTS };
+let lastTiltEl = null;
+let audioCtx = null;
+
+function saveEffects() {
+  try { localStorage.setItem('passvault.effects', JSON.stringify(effects)); } catch { /* 忽略 */ }
+}
+
+function applyEffects() {
+  const root = document.documentElement;
+  root.classList.toggle('effects-aurora', !!effects.aurora);
+  root.classList.toggle('effects-tilt', !!effects.tilt);
+  root.style.setProperty('--aurora-opacity', String((Number(effects.auroraLevel) || 0) / 100));
+}
+
+function loadEffects() {
+  try {
+    const saved = JSON.parse(localStorage.getItem('passvault.effects') || 'null');
+    if (saved && typeof saved === 'object') effects = { ...EFFECTS_DEFAULTS, ...saved };
+  } catch { /* 忽略 */ }
+
+  const setSwitch = (id, v) => { const el = $(id); if (el) el.setAttribute('aria-checked', String(!!v)); };
+  setSwitch('fx-aurora-toggle', effects.aurora);
+  setSwitch('fx-tilt-toggle', effects.tilt);
+  setSwitch('fx-reveal-toggle', effects.reveal);
+  setSwitch('fx-sound-toggle', effects.sound);
+
+  const setSlider = (id, outId, v, suffix) => {
+    const el = $(id); if (el) el.value = String(v);
+    const o = $(outId); if (o) o.textContent = v + suffix;
+  };
+  setSlider('fx-aurora', 'fx-aurora-out', effects.auroraLevel, '%');
+  setSlider('fx-tilt', 'fx-tilt-out', effects.tiltDeg, '°');
+  setSlider('fx-sound', 'fx-sound-out', effects.soundVolume, '%');
+
+  applyEffects();
+}
+
+function bindEffectControls() {
+  const bindToggle = (id, key) => {
+    const el = $(id);
+    if (!el) return;
+    el.addEventListener('click', () => {
+      effects[key] = !effects[key];
+      el.setAttribute('aria-checked', String(effects[key]));
+      saveEffects();
+      applyEffects();
+      playSound(effects[key] ? 'on' : 'off');
+    });
+  };
+  bindToggle('fx-aurora-toggle', 'aurora');
+  bindToggle('fx-tilt-toggle', 'tilt');
+  bindToggle('fx-reveal-toggle', 'reveal');
+  bindToggle('fx-sound-toggle', 'sound');
+
+  const bindSlider = (id, key, outId, suffix) => {
+    const el = $(id);
+    const o = $(outId);
+    if (!el) return;
+    el.addEventListener('input', () => {
+      effects[key] = Number(el.value);
+      if (o) o.textContent = el.value + suffix;
+      saveEffects();
+      applyEffects();
+    });
+  };
+  bindSlider('fx-aurora', 'auroraLevel', 'fx-aurora-out', '%');
+  bindSlider('fx-tilt', 'tiltDeg', 'fx-tilt-out', '°');
+  bindSlider('fx-sound', 'soundVolume', 'fx-sound-out', '%');
+
+  installTilt();
+}
+
+/* 列表卡片 3D 倾斜：跟指针微倾斜 */
+function installTilt() {
+  document.addEventListener('pointermove', (e) => {
+    if (!document.documentElement.classList.contains('effects-tilt')) {
+      if (lastTiltEl) { lastTiltEl.classList.remove('tilting'); lastTiltEl = null; }
+      return;
+    }
+    const item = e.target && e.target.closest ? e.target.closest('.entry-item') : null;
+    if (lastTiltEl && lastTiltEl !== item) lastTiltEl.classList.remove('tilting');
+    lastTiltEl = item;
+    if (!item) return;
+    const r = item.getBoundingClientRect();
+    const px = (e.clientX - r.left) / r.width - 0.5;
+    const py = (e.clientY - r.top) / r.height - 0.5;
+    const deg = Number(effects.tiltDeg) || 0;
+    item.style.setProperty('--tilt-x', `${(-py * deg).toFixed(2)}deg`);
+    item.style.setProperty('--tilt-y', `${(px * deg).toFixed(2)}deg`);
+    item.classList.add('tilting');
+  }, { passive: true });
+}
+
+/* 音效：Web Audio 合成，无需音频文件 */
+function playSound(kind) {
+  if (!effects.sound) return;
+  try {
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return;
+    audioCtx = audioCtx || new AC();
+    if (audioCtx.state === 'suspended') audioCtx.resume();
+    const now = audioCtx.currentTime;
+    const vol = (Number(effects.soundVolume) || 0) / 100 * 0.22;
+    const tones = {
+      unlock: [[520, 0], [780, 0.08]],
+      copy: [[680, 0]],
+      del: [[300, 0], [220, 0.07]],
+      on: [[600, 0]],
+      off: [[400, 0]]
+    };
+    const seq = tones[kind] || tones.copy;
+    for (const [freq, delay] of seq) {
+      const osc = audioCtx.createOscillator();
+      const gain = audioCtx.createGain();
+      osc.type = 'sine';
+      osc.frequency.value = freq;
+      gain.gain.setValueAtTime(0.0001, now + delay);
+      gain.gain.exponentialRampToValueAtTime(vol || 0.0001, now + delay + 0.01);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + delay + 0.16);
+      osc.connect(gain).connect(audioCtx.destination);
+      osc.start(now + delay);
+      osc.stop(now + delay + 0.18);
+    }
+  } catch { /* 忽略 */ }
+}
+
+/* ============================== 锁屏 ============================== */
+
+/** 锁屏提交按钮的加载态（转圈 + 文案） */
+function setLockButtonLoading(loading, label) {
+  const btn = $('lock-submit');
+  const labelEl = $('lock-submit-label');
+  if (labelEl) labelEl.textContent = label;
+  btn.classList.toggle('loading', loading);
+  btn.disabled = loading;
+}
+
+/** 密码错误：卡片左右抖动 */
+function shakeLockCard() {
+  const card = document.querySelector('.lock-card');
+  if (!card) return;
+  card.classList.remove('shake');
+  void card.offsetWidth; // 强制重排，让动画能重新触发
+  card.classList.add('shake');
+}
+
+/** 解锁成功：锁梁弹开 + 卡片淡出，返回一个等动画播完的 Promise */
+function playUnlockAnimation() {
+  $('lock-logo').classList.add('unlocking');
+  const card = document.querySelector('.lock-card');
+  if (card) card.classList.add('done');
+  return new Promise((resolve) => setTimeout(resolve, 400));
+}
+
+async function initLockView() {
+  const status = await call(api.status);
+
+  // 渲染层重载（崩溃恢复等）时，主进程可能还保持着解锁状态，直接进主界面
+  if (status.unlocked) {
+    await enterApp();
+    return;
+  }
+
+  state.createMode = !status.exists;
+
+  if (state.createMode) {
+    $('lock-subtitle').textContent = '第一次使用 · 设置你的主密码';
+    $('lock-submit-label').textContent = '创建保险库';
+    show($('confirm-group'));
+    show($('lock-warning'));
+    $('lock-warning').textContent =
+      '主密码不会被保存在任何地方，忘记它数据就无法恢复。建议用一句只有你记得的长句子。';
+  } else {
+    $('lock-subtitle').textContent = '本地加密 · 主密码只有你知道';
+    $('lock-submit-label').textContent = '解锁';
+    hide($('confirm-group'));
+    hide($('lock-warning'));
+  }
+
+  hide($('lock-error'));
+  $('master-password').value = '';
+  $('master-confirm').value = '';
+  $('master-password').focus();
+}
+
+async function handleLockSubmit(event) {
+  event.preventDefault();
+
+  const password = $('master-password').value;
+  const confirm = $('master-confirm').value;
+  const errorBox = $('lock-error');
+
+  const showError = (msg) => {
+    errorBox.textContent = msg;
+    show(errorBox);
+    shakeLockCard();
+  };
+
+  hide(errorBox);
+
+  if (!password) return showError('请输入主密码');
+
+  if (state.createMode) {
+    if (password.length < 8) return showError('主密码至少 8 位');
+    if (password !== confirm) return showError('两次输入的主密码不一致');
+
+    setLockButtonLoading(true, '正在创建…');
+    try {
+      await call(api.create, password);
+      await playUnlockAnimation();
+      await enterApp();
+    } catch (err) {
+      showError(err.message);
+    } finally {
+      setLockButtonLoading(false, state.createMode ? '创建保险库' : '解锁');
+    }
+    return;
+  }
+
+  setLockButtonLoading(true, '正在解密…');
+  try {
+    await call(api.unlock, password);
+    playSound('unlock');
+    await playUnlockAnimation();
+    await enterApp();
+  } catch (err) {
+    showError(err.message);
+    $('master-password').value = '';
+    $('master-password').focus();
+  } finally {
+    setLockButtonLoading(false, '解锁');
+  }
+}
+
+function showLockView(reason) {
+  state.entries = [];
+  state.selectedId = null;
+  state.editingId = null;
+  state.view = 'empty';
+  state.deleteArmed = false;
+  // 保险库已经存在，之后永远是解锁模式
+  state.createMode = false;
+
+  hide($('app-view'));
+  show($('lock-view'));
+
+  // 重置上次的解锁动画状态
+  $('lock-submit-label').textContent = '解锁';
+  setLockButtonLoading(false, '解锁');
+  $('lock-logo').classList.remove('unlocking');
+  const lockCard = document.querySelector('.lock-card');
+  if (lockCard) lockCard.classList.remove('done', 'shake');
+
+  hide($('confirm-group'));
+  hide($('lock-warning'));
+  $('master-confirm').value = '';
+
+  if (reason === 'idle') {
+    $('lock-subtitle').textContent = '闲置超时，已自动锁定';
+  } else if (reason === 'imported') {
+    $('lock-subtitle').textContent = '已导入备份，请用该备份的主密码解锁';
+  } else {
+    $('lock-subtitle').textContent = '本地加密 · 主密码只有你知道';
+  }
+
+  $('master-password').value = '';
+  $('master-confirm').value = '';
+  hide($('lock-error'));
+  setTimeout(() => $('master-password').focus(), 50);
+}
+
+/* ============================== 进入主界面 ============================== */
+
+async function enterApp() {
+  const data = await call(api.getData);
+  state.entries = data.entries || [];
+  state.categories =
+    Array.isArray(data.categories) && data.categories.length
+      ? data.categories
+      : FALLBACK_CATEGORIES.map((c) => ({ ...c }));
+  state.settings = { glassAlpha: 0.55, ...(data.settings || {}) };
+  state.filter = 'all';
+  state.query = '';
+  $('search').value = '';
+
+  applyGlassAlpha(state.settings.glassAlpha);
+
+  hide($('lock-view'));
+  show($('app-view'));
+
+  renderCategories();
+  renderCategoryOptions();
+  renderCounts();
+  renderList();
+  syncSettingsControls();
+
+  if (state.entries.length > 0) {
+    selectEntry(state.entries[0].id);
+  } else {
+    showEmptyState();
+  }
+}
+
+/* ============================== 分类 ============================== */
+
+function updateNavActive() {
+  document.querySelectorAll('.nav-item').forEach((node) => node.classList.remove('active'));
+  document.querySelectorAll('.nav-item[data-filter]').forEach((node) => {
+    if (node.dataset.filter === state.filter) node.classList.add('active');
+  });
+}
+
+function renderCategories() {
+  const list = $('category-list');
+  list.textContent = '';
+
+  state.categories.forEach((cat, index) => {
+    const row = document.createElement('div');
+    row.className = 'cat-row';
+    row.style.animationDelay = `${index * 26}ms`;
+
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'nav-item';
+    btn.dataset.filter = cat.id;
+
+    const label = document.createElement('span');
+    label.textContent = cat.name;
+
+    const count = document.createElement('span');
+    count.className = 'nav-count';
+    count.dataset.count = cat.id;
+    count.textContent = '0';
+
+    btn.append(label, count);
+
+    const remove = document.createElement('button');
+    remove.type = 'button';
+    remove.className = 'cat-remove';
+    remove.title = '删除这个分类';
+    remove.textContent = '×';
+    remove.addEventListener('click', (event) => {
+      event.stopPropagation();
+      handleRemoveCategory(cat);
+    });
+
+    row.append(btn, remove);
+    list.appendChild(row);
+  });
+
+  updateNavActive();
+}
+
+function renderCategoryOptions() {
+  const select = $('f-category');
+  const current = select.value;
+  select.textContent = '';
+
+  for (const cat of state.categories) {
+    const option = document.createElement('option');
+    option.value = cat.id;
+    option.textContent = cat.name;
+    select.appendChild(option);
+  }
+
+  if (state.categories.some((c) => c.id === current)) {
+    select.value = current;
+  }
+}
+
+function openCategoryInput() {
+  const wrap = $('category-input-wrap');
+  const input = $('category-input');
+  show(wrap);
+  input.value = '';
+  input.focus();
+}
+
+async function submitCategory() {
+  const input = $('category-input');
+  const name = input.value.trim();
+
+  if (!name) {
+    hide($('category-input-wrap'));
+    return;
+  }
+
+  try {
+    const cat = await call(api.addCategory, name);
+    state.categories.push(cat);
+    hide($('category-input-wrap'));
+    renderCategories();
+    renderCategoryOptions();
+    renderCounts();
+    toast(`已添加分类「${cat.name}」`);
+  } catch (err) {
+    toast(err.message);
+    input.select();
+  }
+}
+
+async function handleRemoveCategory(cat) {
+  try {
+    await call(api.removeCategory, cat.id);
+    state.categories = state.categories.filter((c) => c.id !== cat.id);
+    if (state.filter === cat.id) state.filter = 'all';
+    renderCategories();
+    renderCategoryOptions();
+    renderCounts();
+    renderList();
+    toast(`已删除分类「${cat.name}」`);
+  } catch (err) {
+    toast(err.message);
+  }
+}
+
+/* ============================== 列表 ============================== */
+
+function filteredEntries() {
+  const q = state.query.trim().toLowerCase();
+  return state.entries.filter((entry) => {
+    if (state.filter !== 'all' && entry.category !== state.filter) return false;
+    if (!q) return true;
+    return (
+      (entry.title || '').toLowerCase().includes(q) ||
+      (entry.username || '').toLowerCase().includes(q) ||
+      (entry.url || '').toLowerCase().includes(q) ||
+      (entry.notes || '').toLowerCase().includes(q)
+    );
+  });
+}
+
+function renderCounts() {
+  const counts = { all: state.entries.length };
+  for (const cat of state.categories) counts[cat.id] = 0;
+
+  for (const entry of state.entries) {
+    if (counts[entry.category] !== undefined) counts[entry.category]++;
+  }
+
+  document.querySelectorAll('[data-count]').forEach((node) => {
+    const key = node.dataset.count;
+    node.textContent = counts[key] ?? 0;
+  });
+}
+
+function renderList() {
+  const list = $('entry-list');
+  list.textContent = '';
+
+  const items = filteredEntries();
+
+  if (items.length === 0) {
+    const empty = document.createElement('div');
+    empty.className = 'list-empty';
+    if (state.entries.length === 0) {
+      empty.textContent = '还没有任何记录。点右上角的 + 新建第一条。';
+    } else {
+      empty.textContent = '没有匹配的记录。';
+    }
+    list.appendChild(empty);
+    return;
+  }
+
+  items.forEach((entry, index) => {
+    const item = document.createElement('div');
+    item.className = 'entry-item' + (entry.id === state.selectedId ? ' active' : '');
+    item.dataset.id = entry.id;
+    item.style.animationDelay = `${Math.min(index, 12) * 24}ms`;
+
+    const avatar = document.createElement('div');
+    avatar.className = 'avatar';
+    setAvatar(avatar, entry.title);
+
+    const meta = document.createElement('div');
+    meta.className = 'entry-meta';
+
+    const title = document.createElement('div');
+    title.className = 'entry-title';
+    title.textContent = entry.title || '(无标题)';
+
+    const sub = document.createElement('div');
+    sub.className = 'entry-sub';
+    sub.textContent = entry.username || entry.url || categoryName(entry.category);
+
+    meta.append(title, sub);
+    item.append(avatar, meta);
+    item.addEventListener('click', () => selectEntry(entry.id));
+    list.appendChild(item);
+  });
+}
+
+/* ============================== 详情 ============================== */
+
+/* 移动端：详情/编辑器可见时，把详情列滑入全屏覆盖 */
+function syncMobileView() {
+  const appView = $('app-view');
+  if (!appView) return;
+  const detailVisible = !$('detail-view').classList.contains('hidden');
+  const editorVisible = !$('entry-form').classList.contains('hidden');
+  appView.classList.toggle('detail-open', detailVisible || editorVisible);
+}
+
+function showEmptyState() {
+  state.view = 'empty';
+  state.selectedId = null;
+  hide($('detail-view'));
+  hide($('entry-form'));
+  closeSettings();
+  closeMailDrawer();
+  show($('detail-empty'));
+  document.querySelectorAll('.entry-item').forEach((n) => n.classList.remove('active'));
+  syncMobileView();
+}
+
+function selectEntry(id) {
+  const entry = state.entries.find((e) => e.id === id);
+  if (!entry) return;
+
+  state.selectedId = id;
+  state.view = 'detail';
+
+  document.querySelectorAll('.entry-item').forEach((node) => {
+    node.classList.toggle('active', node.dataset.id === id);
+  });
+
+  hide($('detail-empty'));
+  hide($('entry-form'));
+  closeSettings();
+  closeMailDrawer();
+  show($('detail-view'));
+
+  renderDetail(entry);
+  syncMobileView();
+}
+
+function makeFieldRow({ label, value, mono = false, secret = false, multiline = false }) {
+  const row = document.createElement('div');
+  row.className = 'field-row';
+
+  const labelEl = document.createElement('div');
+  labelEl.className = 'field-label';
+  labelEl.textContent = label;
+
+  const valueEl = document.createElement('div');
+  valueEl.className = 'field-value' + (mono ? ' mono' : '');
+
+  const actions = document.createElement('div');
+  actions.className = 'field-actions';
+
+  const real = value || '';
+  let revealed = false;
+
+  const mask = (text) => '•'.repeat(Math.min(Math.max(text.length, 8), 24));
+
+  if (!real) {
+    valueEl.textContent = '—';
+    valueEl.style.color = '#98A0AC';
+  } else if (secret) {
+    valueEl.textContent = mask(real);
+    const toggle = document.createElement('button');
+    toggle.type = 'button';
+    toggle.className = 'mini-btn';
+    toggle.textContent = '显示';
+    toggle.addEventListener('click', () => {
+      revealed = !revealed;
+      valueEl.textContent = revealed ? real : mask(real);
+      toggle.textContent = revealed ? '隐藏' : '显示';
+      if (revealed && effects.reveal) {
+        valueEl.classList.remove('pw-reveal');
+        void valueEl.offsetWidth; // 强制重排，让动画能重新触发
+        valueEl.classList.add('pw-reveal');
+      }
+      playSound(revealed ? 'on' : 'off');
+    });
+    actions.appendChild(toggle);
+  } else {
+    valueEl.textContent = real;
+    if (multiline) valueEl.style.whiteSpace = 'pre-wrap';
+  }
+
+  if (real) {
+    const copyBtn = document.createElement('button');
+    copyBtn.type = 'button';
+    copyBtn.className = 'mini-btn';
+    copyBtn.textContent = '复制';
+    copyBtn.addEventListener('click', async () => {
+      try {
+        const res = await call(api.copy, real);
+        const seconds = res?.seconds;
+        playSound('copy');
+        toast(seconds > 0 ? `已复制，${seconds} 秒后自动清空剪贴板` : '已复制');
+      } catch {
+        toast('复制失败');
+      }
+    });
+    actions.appendChild(copyBtn);
+  }
+
+  row.append(labelEl, valueEl, actions);
+  return row;
+}
+
+function renderDetail(entry) {
+  setAvatar($('d-avatar'), entry.title);
+  $('d-title').textContent = entry.title || '(无标题)';
+  $('d-subtitle').textContent = categoryName(entry.category);
+
+  const body = $('detail-body');
+  body.textContent = '';
+
+  if (entry.username) {
+    body.appendChild(makeFieldRow({ label: '账号', value: entry.username }));
+  }
+  if (entry.password) {
+    body.appendChild(
+      makeFieldRow({ label: '密码', value: entry.password, mono: true, secret: true })
+    );
+  }
+  if (entry.url) {
+    body.appendChild(makeFieldRow({ label: '网址', value: entry.url }));
+  }
+  if (entry.notes) {
+    body.appendChild(makeFieldRow({ label: '备注', value: entry.notes, multiline: true }));
+  }
+  if (!entry.username && !entry.password && !entry.url && !entry.notes) {
+    body.appendChild(makeFieldRow({ label: '内容', value: '' }));
+  }
+
+  const meta = document.createElement('div');
+  meta.className = 'detail-meta';
+  const created = document.createElement('span');
+  created.textContent = `创建于 ${formatTime(entry.createdAt)}`;
+  const updated = document.createElement('span');
+  updated.textContent = `更新于 ${formatTime(entry.updatedAt)}`;
+  meta.append(created, updated);
+  body.appendChild(meta);
+
+  state.deleteArmed = false;
+  $('btn-delete').textContent = '删除';
+  $('btn-delete').classList.remove('danger-armed');
+}
+
+/* ============================== 编辑器 ============================== */
+
+async function openEditor(entry) {
+  state.view = 'edit';
+  state.editingId = entry ? entry.id : null;
+
+  $('editor-title').textContent = entry ? '编辑记录' : '新建记录';
+  $('f-title').value = entry?.title || '';
+  $('f-category').value =
+    entry?.category || state.categories[0]?.id || 'other';
+  $('f-username').value = entry?.username || '';
+  $('f-password').value = entry?.password || '';
+  $('f-url').value = entry?.url || '';
+  $('f-notes').value = entry?.notes || '';
+
+  hide($('form-error'));
+  hide($('detail-empty'));
+  hide($('detail-view'));
+  closeSettings();
+  closeMailDrawer();
+  show($('entry-form'));
+
+  renderStrength($('f-password').value, $('pw-strength-fill'), $('pw-strength-label'));
+
+  if (!entry) {
+    await refreshGenerator();
+  } else {
+    $('gen-preview').textContent = '—';
+  }
+
+  $('f-title').focus();
+  syncMobileView();
+}
+
+async function refreshGenerator() {
+  const options = {
+    length: Number($('gen-length').value),
+    upper: $('gen-upper').checked,
+    lower: $('gen-lower').checked,
+    digits: $('gen-digits').checked,
+    symbols: $('gen-symbols').checked,
+    avoidAmbiguous: true
+  };
+
+  try {
+    const password = await call(api.generate, options);
+    $('gen-preview').textContent = password;
+    $('gen-preview').dataset.value = password;
+  } catch {
+    $('gen-preview').textContent = '至少选择一种字符类型';
+    $('gen-preview').dataset.value = '';
+  }
+}
+
+async function handleSaveEntry(event) {
+  event.preventDefault();
+
+  const payload = {
+    id: state.editingId || undefined,
+    title: $('f-title').value,
+    category: $('f-category').value,
+    username: $('f-username').value,
+    password: $('f-password').value,
+    url: $('f-url').value,
+    notes: $('f-notes').value
+  };
+
+  if (!payload.title.trim()) {
+    $('form-error').textContent = '标题不能为空';
+    show($('form-error'));
+    $('f-title').focus();
+    return;
+  }
+
+  try {
+    const saved = await call(api.saveEntry, payload);
+    const data = await call(api.getData);
+    state.entries = data.entries;
+    renderCounts();
+    renderList();
+    selectEntry(saved.id);
+    toast('已保存');
+  } catch (err) {
+    $('form-error').textContent = err.message;
+    show($('form-error'));
+  }
+}
+
+async function handleDelete() {
+  const entry = state.entries.find((e) => e.id === state.selectedId);
+  if (!entry) return;
+
+  const btn = $('btn-delete');
+
+  if (!state.deleteArmed) {
+    state.deleteArmed = true;
+    btn.textContent = '再点一次确认';
+    setTimeout(() => {
+      if (state.deleteArmed) {
+        state.deleteArmed = false;
+        btn.textContent = '删除';
+      }
+    }, 4000);
+    return;
+  }
+
+  state.deleteArmed = false;
+  btn.textContent = '删除';
+
+  try {
+    await call(api.deleteEntry, entry.id);
+    playSound('del');
+    const data = await call(api.getData);
+    state.entries = data.entries;
+    renderCounts();
+    renderList();
+    if (state.entries.length > 0) {
+      selectEntry(state.entries[0].id);
+    } else {
+      showEmptyState();
+    }
+    toast('已删除');
+  } catch (err) {
+    toast(err.message);
+  }
+}
+
+/* ============================== 设置 ============================== */
+
+/** 当前设置抽屉处于哪一页：'home' 或具体分类名（wallpaper/appearance/…） */
+let activeSection = 'home';
+
+const SETTINGS_SECTIONS = {
+  wallpaper: { title: '壁纸' },
+  appearance: { title: '外观' },
+  effects: { title: '视觉效果' },
+  security: { title: '安全' },
+  master: { title: '主密码' },
+  backup: { title: '备份' },
+  about: { title: '关于' }
+};
+
+/** 各设置页固定底部操作栏里应出现的按钮（顺序即排列顺序） */
+const SETTINGS_FOOT = {
+  wallpaper: ['btn-wp-reset'],
+  master: ['btn-change-master'],
+  backup: ['btn-export', 'btn-import']
+};
+
+/** 切到指定设置页；name='home' 时回到分类首页。驱动两级导航。 */
+function setSettingsSection(name) {
+  activeSection = name;
+  const home = $('settings-home');
+  const page = $('settings-page');
+  const foot = $('settings-foot');
+
+  if (name === 'home') {
+    home.classList.remove('hidden');
+    page.classList.add('hidden');
+  } else {
+    const meta = SETTINGS_SECTIONS[name];
+    if (meta) $('settings-page-title').textContent = meta.title;
+    page.classList.remove('hidden');
+    home.classList.add('hidden');
+    document.querySelectorAll('#settings-page-body > .settings-page-content').forEach((content) => {
+      content.classList.toggle('active', content.id === 'page-' + name);
+    });
+    $('settings-page-body').scrollTop = 0;
+  }
+
+  // 固定底部操作栏：只显示当前页对应的按钮，无则整栏隐藏
+  const footIds = SETTINGS_FOOT[name] || [];
+  foot.querySelectorAll('button').forEach((btn) => {
+    btn.classList.toggle('hidden', !footIds.includes(btn.id));
+  });
+  foot.classList.toggle('hidden', footIds.length === 0);
+}
+
+function openSettings() {
+  closeMailDrawer();
+  setSettingsSection('home'); // 每次打开回到设置首页（分类卡片列表）
+  syncSettingsControls();
+  show($('drawer-scrim'));
+  $('settings-drawer').classList.add('open');
+  $('settings-drawer').setAttribute('aria-hidden', 'false');
+  requestAnimationFrame(() => $('drawer-scrim').classList.add('open'));
+
+  document.querySelectorAll('.nav-item').forEach((n) => n.classList.remove('active'));
+  $('btn-settings').classList.add('active');
+}
+
+function closeSettings() {
+  const drawer = $('settings-drawer');
+  if (!drawer.classList.contains('open')) return;
+
+  drawer.classList.remove('open');
+  drawer.setAttribute('aria-hidden', 'true');
+  $('btn-settings').classList.remove('active');
+
+  // 只有邮箱抽屉也没开时才收起 scrim
+  const anyOpen = $('mail-drawer').classList.contains('open');
+  if (!anyOpen) $('drawer-scrim').classList.remove('open');
+
+  setTimeout(() => {
+    if (
+      !drawer.classList.contains('open') &&
+      !$('mail-drawer').classList.contains('open')
+    ) {
+      hide($('drawer-scrim'));
+    }
+  }, 340);
+}
+
+const AUTO_LOCK_DEFAULT = 5;
+const CLIPBOARD_DEFAULT = 20;
+
+function setSwitch(el, on) {
+  el.setAttribute('aria-checked', on ? 'true' : 'false');
+}
+
+function updateSegmented(container, value) {
+  container.dataset.value = String(value);
+  container.querySelectorAll('button[data-value]').forEach((btn) => {
+    btn.classList.toggle('active', Number(btn.dataset.value) === Number(value));
+  });
+}
+
+function syncSettingsControls() {
+  const autoLock = Number(state.settings.autoLockMinutes ?? AUTO_LOCK_DEFAULT);
+  const clipboard = Number(state.settings.clipboardSeconds ?? CLIPBOARD_DEFAULT);
+
+  // 玻璃透明度完全尊重用户设置，绝不因为壁纸强制抬回下限
+  const alpha = Number(state.settings.glassAlpha ?? 0.55);
+
+  const slider = $('s-glass');
+  slider.value = String(Math.round(alpha * 100));
+  $('s-glass-out').textContent = `${Math.round(alpha * 100)}%`;
+  applyGlassAlpha(alpha);
+
+  setSwitch($('s-autolock-toggle'), autoLock > 0);
+  $('s-autolock-seg').classList.toggle('disabled', autoLock <= 0);
+  updateSegmented($('s-autolock-seg'), autoLock > 0 ? autoLock : AUTO_LOCK_DEFAULT);
+
+  setSwitch($('s-clipboard-toggle'), clipboard > 0);
+  $('s-clipboard-seg').classList.toggle('disabled', clipboard <= 0);
+  updateSegmented($('s-clipboard-seg'), clipboard > 0 ? clipboard : CLIPBOARD_DEFAULT);
+
+  $('s-old').value = '';
+  $('s-new').value = '';
+  $('s-new2').value = '';
+  hide($('settings-error'));
+
+  api.info().then((res) => {
+    if (res?.ok) $('about-version').textContent = res.data.version;
+  });
+}
+
+async function handleChangeMaster() {
+  const oldPassword = $('s-old').value;
+  const newPassword = $('s-new').value;
+  const confirm = $('s-new2').value;
+  const errorBox = $('settings-error');
+
+  const fail = (msg) => {
+    errorBox.textContent = msg;
+    show(errorBox);
+  };
+
+  hide(errorBox);
+
+  if (!oldPassword) return fail('请输入当前主密码');
+  if (newPassword.length < 8) return fail('新主密码至少 8 位');
+  if (newPassword !== confirm) return fail('两次输入的新密码不一致');
+
+  try {
+    await call(api.changeMaster, { oldPassword, newPassword });
+    $('s-old').value = '';
+    $('s-new').value = '';
+    $('s-new2').value = '';
+    toast('主密码已更新');
+  } catch (err) {
+    fail(err.message);
+  }
+}
+
+async function saveAutoLock(minutes) {
+  state.settings.autoLockMinutes = minutes;
+  try {
+    await call(api.updateSettings, { autoLockMinutes: minutes });
+  } catch (err) {
+    toast(err.message);
+  }
+}
+
+async function saveClipboard(seconds) {
+  state.settings.clipboardSeconds = seconds;
+  try {
+    await call(api.updateSettings, { clipboardSeconds: seconds });
+  } catch (err) {
+    toast(err.message);
+  }
+}
+
+/* ============================== 邮箱管理 ============================== */
+
+const EMAIL_RE = /\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/;
+
+function isEmailText(text) {
+  return typeof text === 'string' && EMAIL_RE.test(text.trim());
+}
+
+/** 找出所有和邮箱相关的条目 */
+function mailEntries() {
+  return state.entries.filter((e) => {
+    return isEmailText(e.username) || isEmailText(e.title) || isEmailText(e.notes);
+  });
+}
+
+/** 取一条记录里能当成邮箱的那个字符串 */
+function emailOf(entry) {
+  if (isEmailText(entry.username)) return entry.username.trim();
+  if (isEmailText(entry.title)) return entry.title.trim();
+  const m = String(entry.notes || '').match(EMAIL_RE);
+  return m ? m[0] : '';
+}
+
+function renderMailList() {
+  const body = $('mail-body');
+  body.textContent = '';
+  const items = mailEntries();
+  $('mail-sub').textContent = `${items.length} 个邮箱账号`;
+
+  if (items.length === 0) {
+    const empty = document.createElement('div');
+    empty.className = 'mail-empty';
+    empty.innerHTML =
+      '<svg viewBox="0 0 48 48" width="44" height="44" aria-hidden="true">' +
+      '<rect x="8" y="16" width="32" height="18" rx="3" fill="none" stroke="currentColor" stroke-width="2"/>' +
+      '<path d="M10 18 L24 28 L38 18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>' +
+      '</svg>' +
+      '<div>没有找到邮箱账号。<br>新建记录时把邮箱填进「账号」或「备注」字段，<br>就会自动出现在这里。</div>';
+    body.appendChild(empty);
+    return;
+  }
+
+  const list = document.createElement('div');
+  list.className = 'mail-list';
+
+  items.forEach((entry, index) => {
+    const email = emailOf(entry);
+
+    const row = document.createElement('div');
+    row.className = 'mail-item';
+    row.style.animationDelay = `${Math.min(index, 14) * 28}ms`;
+
+    const avatar = document.createElement('div');
+    avatar.className = 'avatar';
+    setAvatar(avatar, entry.title || email);
+
+    const meta = document.createElement('div');
+    meta.className = 'mail-meta';
+
+    const title = document.createElement('div');
+    title.className = 'mail-title';
+    title.textContent = entry.title || '(无标题)';
+
+    const emailEl = document.createElement('div');
+    emailEl.className = 'mail-email';
+    emailEl.textContent = email;
+
+    meta.append(title, emailEl);
+
+    const actions = document.createElement('div');
+    actions.className = 'mail-actions';
+
+    const copyEmail = document.createElement('button');
+    copyEmail.type = 'button';
+    copyEmail.className = 'mini-btn';
+    copyEmail.textContent = '邮箱';
+    copyEmail.addEventListener('click', async () => {
+      try {
+        const res = await call(api.copy, email);
+        toast(res?.seconds > 0 ? '邮箱已复制' : '邮箱已复制');
+      } catch {
+        toast('复制失败');
+      }
+    });
+
+    const copyPass = document.createElement('button');
+    copyPass.type = 'button';
+    copyPass.className = 'mini-btn';
+    copyPass.textContent = entry.password ? '密码' : '—';
+    copyPass.disabled = !entry.password;
+    copyPass.addEventListener('click', async () => {
+      if (!entry.password) return;
+      try {
+        const res = await call(api.copy, entry.password);
+        toast(res?.seconds > 0 ? '密码已复制' : '密码已复制');
+      } catch {
+        toast('复制失败');
+      }
+    });
+
+    actions.append(copyEmail, copyPass);
+    row.append(avatar, meta, actions);
+    list.appendChild(row);
+  });
+
+  body.appendChild(list);
+}
+
+function openMailDrawer() {
+  closeSettings();
+  renderMailList();
+  show($('drawer-scrim'));
+  $('mail-drawer').classList.add('open');
+  $('mail-drawer').setAttribute('aria-hidden', 'false');
+  requestAnimationFrame(() => $('drawer-scrim').classList.add('open'));
+
+  document.querySelectorAll('.nav-item').forEach((n) => n.classList.remove('active'));
+  $('btn-mail').classList.add('active');
+}
+
+function closeMailDrawer() {
+  const drawer = $('mail-drawer');
+  if (!drawer.classList.contains('open')) return;
+
+  drawer.classList.remove('open');
+  drawer.setAttribute('aria-hidden', 'true');
+  $('btn-mail').classList.remove('active');
+
+  const anyOpen = $('settings-drawer').classList.contains('open');
+  if (!anyOpen) $('drawer-scrim').classList.remove('open');
+
+  setTimeout(() => {
+    if (
+      !drawer.classList.contains('open') &&
+      !$('settings-drawer').classList.contains('open')
+    ) {
+      hide($('drawer-scrim'));
+    }
+  }, 340);
+}
+
+/* ============================== 壁纸 ============================== */
+
+const WALLPAPER_MEDIA_URL = 'passvault-media://wallpaper';
+
+/**
+ * 按图片真实尺寸切换「铺满」或「模糊底+居中」。
+ * poor=1（低分辨率或非 16:9，多半是 WE 的方形缩略图）时开 fit 模式：
+ * 底下一层放同一张图做模糊背景，上面一层居中原图，不再强行放大铺满。
+ */
+function updateWallpaperFit(img) {
+  const wrap = $('wallpaper-media');
+  if (!wrap) return;
+  if (!img || img.dataset.poor !== '1') {
+    wrap.classList.remove('wallpaper-fit');
+    return;
+  }
+  wrap.classList.add('wallpaper-fit');
+  wrap.style.setProperty('--fit-w', `${Number(img.dataset.nw) || 1280}px`);
+  wrap.style.setProperty('--fit-h', `${Number(img.dataset.nh) || 1280}px`);
+  wrap.style.setProperty('--fit-bg', `url("${img.src}")`);
+}
+
+function applyWallpaper(config) {
+  const img = $('wallpaper-img');
+  const video = $('wallpaper-video');
+  const label = $('wp-current');
+  const kind = config?.kind || 'none';
+  const active = kind !== 'none';
+  wallpaperActive = active;
+
+  // 有照片时加一层提亮遮罩。遮罩只负责"抬亮壁纸"，让深色文字压得住；
+  // 真正决定玻璃通透度的还是 --glass-alpha。低透明时文字会靠 .glass-lowalpha
+  // 的弥散光晕保证清晰，所以遮罩可以调得比之前更轻，壁纸更真实。
+  document.documentElement.style.setProperty(
+    '--wallpaper-scrim',
+    active ? '0.20' : '0'
+  );
+
+  if (kind === 'image') {
+    hide(video);
+    video.pause();
+    video.removeAttribute('src');
+
+    // 载入后按真实尺寸决定用「铺满」还是「模糊底+居中」。
+    // Wallpaper Engine 的场景壁纸只有一张 1:1 小缩略图，直接 cover 铺满
+    // 会糊成马赛克、方图也被裁成怪比例，这类改用 fit 模式更耐看。
+    img.addEventListener(
+      'load',
+      () => {
+        const w = img.naturalWidth || 0;
+        const h = img.naturalHeight || 0;
+        const ratio = w > 0 && h > 0 ? w / h : 0;
+        const isWide = Math.abs(ratio - 16 / 9) < 0.06;
+        const lowRes = w < 1280 || h < 720;
+        img.dataset.poor = lowRes || !isWide ? '1' : '0';
+        img.dataset.nw = String(w);
+        img.dataset.nh = String(h);
+        updateWallpaperFit(img);
+      },
+      { once: true }
+    );
+
+    img.src = config?.url || `${WALLPAPER_MEDIA_URL}?t=${Date.now()}`;
+    show(img);
+  } else if (kind === 'video') {
+    hide(img);
+    img.removeAttribute('src');
+    img.dataset.poor = '0';
+    updateWallpaperFit(img);
+    video.src = config?.url || `${WALLPAPER_MEDIA_URL}?t=${Date.now()}`;
+    show(video);
+    video.play().catch(() => {
+      /* 自动播放被拦时静默，用户点一下界面即可恢复 */
+    });
+  } else {
+    hide(img);
+    hide(video);
+    img.removeAttribute('src');
+    img.dataset.poor = '0';
+    updateWallpaperFit(img);
+    video.pause();
+    video.removeAttribute('src');
+  }
+
+  if (label) {
+    label.textContent =
+      kind === 'none' ? '当前：默认渐变' : `当前：${config.name || '自定义壁纸'}`;
+  }
+
+  try {
+    localStorage.setItem(
+      'passvault.wallpaper',
+      JSON.stringify(kind === 'none' ? { kind: 'none' } : config)
+    );
+  } catch {
+    /* 忽略 */
+  }
+
+  return { raisedAlpha: false };
+}
+
+function applyWallpaperBlur(px) {
+  const value = Math.min(24, Math.max(0, Number(px) || 0));
+  document.documentElement.style.setProperty('--wallpaper-blur', `${value}px`);
+  try {
+    localStorage.setItem('passvault.wallpaperBlur', String(value));
+  } catch {
+    /* 忽略 */
+  }
+  return value;
+}
+
+/** 启动时恢复上次的壁纸：先告诉主进程允许读取哪个文件，再设给 <img>/<video> */
+async function restoreWallpaper() {
+  let savedBlur = 0;
+  let config = null;
+
+  try {
+    savedBlur = Number(localStorage.getItem('passvault.wallpaperBlur') || 0);
+    config = JSON.parse(localStorage.getItem('passvault.wallpaper') || 'null');
+  } catch {
+    /* 忽略 */
+  }
+
+  applyWallpaperBlur(savedBlur);
+  $('s-wp-blur').value = String(savedBlur);
+  $('s-wp-blur-out').textContent = `${savedBlur} px`;
+
+  if (!config || !config.path) {
+    applyWallpaper({ kind: 'none' });
+    return;
+  }
+
+  const res = await api.applyWallpaper({ path: config.path });
+  if (res?.ok) {
+    applyWallpaper({ kind: res.data.kind, name: config.name, path: config.path, url: res.data.url });
+  } else {
+    applyWallpaper({ kind: 'none' });
+  }
+}
+
+async function saveWallpaperSetting(config) {
+  try {
+    await call(api.updateSettings, { wallpaper: config });
+  } catch {
+    /* 保险库没解锁时存不进去，靠 localStorage 兜底 */
+  }
+}
+
+async function chooseWallpaper(kind) {
+  try {
+    const res =
+      kind === 'image'
+        ? await call(api.pickWallpaperImage)
+        : await call(api.pickWallpaperVideo);
+
+    if (!res || res.canceled) return;
+
+    const config = { kind: res.kind, name: res.name, path: res.path, url: res.url };
+    applyWallpaper(config);
+    await saveWallpaperSetting(config);
+    toast('壁纸已更换');
+  } catch (err) {
+    toast(err.message);
+  }
+}
+
+async function resetWallpaper() {
+  try {
+    await api.clearWallpaper();
+  } catch {
+    /* 忽略 */
+  }
+  applyWallpaper({ kind: 'none' });
+  await saveWallpaperSetting({ kind: 'none' });
+  toast('已恢复默认壁纸');
+}
+
+function renderWallpaperList(data) {
+  const list = $('wp-list');
+  list.textContent = '';
+
+  const items = data?.items || [];
+  const libraries = data?.libraries || [];
+
+  if (libraries.length === 0) {
+    const empty = document.createElement('div');
+    empty.className = 'modal-empty';
+    empty.textContent =
+      '没有找到 Steam 库。可以点右上角「添加文件夹」，直接指向壁纸引擎的 ' +
+      'projects 目录，或者任意一个装着壁纸的文件夹。';
+    list.appendChild(empty);
+    $('wp-modal-sub').textContent = '未找到 Steam 库';
+    return;
+  }
+
+  if (items.length === 0) {
+    const empty = document.createElement('div');
+    empty.className = 'modal-empty';
+    empty.textContent =
+      '找到了 Steam 库，但里面没有壁纸引擎的项目。' +
+      '去创意工坊订阅几张，或者用「创建壁纸」做一个，再回来刷新。';
+    list.appendChild(empty);
+    $('wp-modal-sub').textContent = `已找到 ${libraries.length} 个 Steam 库`;
+    return;
+  }
+
+  $('wp-modal-sub').textContent =
+    `已找到 ${libraries.length} 个 Steam 库 · ${items.length} 张壁纸`;
+
+  for (const item of items) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'wp-item';
+
+    const thumb = document.createElement('img');
+    thumb.className = 'wp-thumb';
+    thumb.alt = item.title;
+    if (item.previewUrl) {
+      thumb.src = item.previewUrl;
+    } else {
+      thumb.removeAttribute('src');
+    }
+
+    const name = document.createElement('div');
+    name.className = 'wp-name';
+    name.textContent = item.title;
+
+    const note = document.createElement('div');
+    note.className = 'wp-note';
+    note.textContent = item.note;
+
+    btn.append(thumb, name, note);
+
+    btn.addEventListener('click', async () => {
+      const target = item.playable ? item.mediaPath : item.fallbackPath;
+      if (!target) {
+        toast('这张壁纸没有可用的静态预览');
+        return;
+      }
+
+      try {
+        const res = await call(api.applyWallpaper, { path: target });
+        const config = { kind: res.kind, name: item.title, path: target, url: res.url };
+        applyWallpaper(config);
+        await saveWallpaperSetting(config);
+        hide($('wp-modal'));
+        toast(`已应用「${item.title}」`);
+      } catch (err) {
+        toast(err.message);
+      }
+    });
+
+    list.appendChild(btn);
+  }
+}
+
+async function addWallpaperFolder() {
+  try {
+    const res = await call(api.addWallpaperFolder);
+    if (!res || res.canceled) return;
+    renderWallpaperList(res.data);
+    toast('已添加文件夹');
+  } catch (err) {
+    toast(err.message);
+  }
+}
+
+async function openWallpaperEngine() {
+  show($('wp-modal'));
+  $('wp-modal-sub').textContent = '正在扫描 Steam 库…';
+  $('wp-list').textContent = '';
+
+  try {
+    const data = await call(api.scanWallpapers);
+    renderWallpaperList(data);
+  } catch (err) {
+    $('wp-modal-sub').textContent = '扫描失败';
+    const empty = document.createElement('div');
+    empty.className = 'modal-empty';
+    empty.textContent = err.message;
+    $('wp-list').appendChild(empty);
+  }
+}
+
+/* ============================== 事件绑定 ============================== */
+
+function bindEvents() {
+  $('lock-form').addEventListener('submit', handleLockSubmit);
+
+  document.querySelectorAll('[data-reveal]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const input = $(btn.dataset.reveal);
+      const isPassword = input.type === 'password';
+      input.type = isPassword ? 'text' : 'password';
+      btn.textContent = isPassword ? '隐藏' : '显示';
+    });
+  });
+
+  $('master-password').addEventListener('input', () => {
+    if (state.createMode) {
+      renderStrength(
+        $('master-password').value,
+        $('strength-fill'),
+        $('strength-label')
+      );
+    }
+  });
+
+  // 分类是动态渲染的，用事件委托而不是逐个绑定
+  $('category-nav').addEventListener('click', (event) => {
+    const btn = event.target.closest('.nav-item[data-filter]');
+    if (!btn) return;
+
+    state.filter = btn.dataset.filter;
+    updateNavActive();
+    renderList();
+    closeSettings();
+  });
+
+  $('btn-add-category').addEventListener('click', openCategoryInput);
+  $('category-input').addEventListener('keydown', (event) => {
+    if (event.key === 'Enter') {
+      event.preventDefault();
+      submitCategory();
+    } else if (event.key === 'Escape') {
+      event.preventDefault();
+      hide($('category-input-wrap'));
+    }
+  });
+  $('category-input').addEventListener('blur', () => {
+    // 失焦时如果没输入内容就收起，避免一直占着位置
+    setTimeout(() => {
+      if (!$('category-input').value.trim()) hide($('category-input-wrap'));
+    }, 120);
+  });
+
+  $('search').addEventListener('input', (event) => {
+    state.query = event.target.value;
+    renderList();
+  });
+
+  $('btn-new').addEventListener('click', () => openEditor(null));
+  $('btn-edit').addEventListener('click', () => {
+    const entry = state.entries.find((e) => e.id === state.selectedId);
+    if (entry) openEditor(entry);
+  });
+  $('btn-delete').addEventListener('click', handleDelete);
+  $('btn-cancel').addEventListener('click', () => {
+    if (state.selectedId) selectEntry(state.selectedId);
+    else showEmptyState();
+  });
+  const detailBack = $('btn-detail-back');
+  if (detailBack) detailBack.addEventListener('click', () => showEmptyState());
+
+  $('entry-form').addEventListener('submit', handleSaveEntry);
+  $('f-password').addEventListener('input', () => {
+    renderStrength($('f-password').value, $('pw-strength-fill'), $('pw-strength-label'));
+  });
+
+  $('gen-length').addEventListener('input', () => {
+    $('gen-length-out').textContent = $('gen-length').value;
+    refreshGenerator();
+  });
+  ['gen-upper', 'gen-lower', 'gen-digits', 'gen-symbols'].forEach((id) => {
+    $(id).addEventListener('change', refreshGenerator);
+  });
+  $('btn-gen-refresh').addEventListener('click', refreshGenerator);
+  $('btn-gen-use').addEventListener('click', () => {
+    const value = $('gen-preview').dataset.value;
+    if (!value) return;
+    $('f-password').value = value;
+    renderStrength(value, $('pw-strength-fill'), $('pw-strength-label'));
+    toast('已填入生成的密码');
+  });
+
+  $('btn-settings').addEventListener('click', openSettings);
+  $('btn-mail').addEventListener('click', openMailDrawer);
+  $('btn-mail-close').addEventListener('click', closeMailDrawer);
+
+  $('btn-lock').addEventListener('click', async () => {
+    await api.lock();
+  });
+
+  $('s-glass').addEventListener('input', (event) => {
+    const percent = Number(event.target.value);
+    $('s-glass-out').textContent = `${percent}%`;
+    applyGlassAlpha(percent / 100);
+    // 拖动过程中就防抖保存，避免只触发 input 不触发 change 时丢设置
+    queueSaveGlassAlpha(percent / 100);
+  });
+
+  $('s-glass').addEventListener('change', (event) => {
+    const alpha = Number(event.target.value) / 100;
+    applyGlassAlpha(alpha);
+    flushSaveGlassAlpha(alpha);
+  });
+
+  $('s-autolock-toggle').addEventListener('click', async () => {
+    const turningOn = $('s-autolock-toggle').getAttribute('aria-checked') !== 'true';
+    const minutes = turningOn
+      ? Number($('s-autolock-seg').dataset.value || AUTO_LOCK_DEFAULT)
+      : 0;
+
+    setSwitch($('s-autolock-toggle'), turningOn);
+    $('s-autolock-seg').classList.toggle('disabled', !turningOn);
+    await saveAutoLock(minutes);
+    toast(turningOn ? `闲置 ${minutes} 分钟后自动锁定` : '已关闭自动锁定');
+  });
+
+  $('s-autolock-seg').addEventListener('click', async (event) => {
+    const btn = event.target.closest('button[data-value]');
+    if (!btn) return;
+    const minutes = Number(btn.dataset.value);
+    updateSegmented($('s-autolock-seg'), minutes);
+    setSwitch($('s-autolock-toggle'), true);
+    $('s-autolock-seg').classList.remove('disabled');
+    await saveAutoLock(minutes);
+    toast(`闲置 ${minutes} 分钟后自动锁定`);
+  });
+
+  $('s-clipboard-toggle').addEventListener('click', async () => {
+    const turningOn = $('s-clipboard-toggle').getAttribute('aria-checked') !== 'true';
+    const seconds = turningOn
+      ? Number($('s-clipboard-seg').dataset.value || CLIPBOARD_DEFAULT)
+      : 0;
+
+    setSwitch($('s-clipboard-toggle'), turningOn);
+    $('s-clipboard-seg').classList.toggle('disabled', !turningOn);
+    await saveClipboard(seconds);
+    toast(turningOn ? `复制后 ${seconds} 秒清空剪贴板` : '已关闭剪贴板自动清空');
+  });
+
+  $('s-clipboard-seg').addEventListener('click', async (event) => {
+    const btn = event.target.closest('button[data-value]');
+    if (!btn) return;
+    const seconds = Number(btn.dataset.value);
+    updateSegmented($('s-clipboard-seg'), seconds);
+    setSwitch($('s-clipboard-toggle'), true);
+    $('s-clipboard-seg').classList.remove('disabled');
+    await saveClipboard(seconds);
+    toast(`复制后 ${seconds} 秒清空剪贴板`);
+  });
+
+  $('btn-change-master').addEventListener('click', handleChangeMaster);
+
+  $('btn-export').addEventListener('click', async () => {
+    try {
+      const res = await call(api.exportVault);
+      if (res?.canceled) return;
+      toast('备份已导出');
+    } catch (err) {
+      toast(err.message);
+    }
+  });
+
+  $('btn-import').addEventListener('click', async () => {
+    try {
+      const res = await call(api.importVault);
+      if (res?.canceled) return;
+      toast(res.message || '已导入');
+    } catch (err) {
+      toast(err.message);
+    }
+  });
+
+  $('btn-reveal').addEventListener('click', () => api.revealVault());
+
+  /* ---------- 壁纸 ---------- */
+
+  $('btn-wp-image').addEventListener('click', () => chooseWallpaper('image'));
+  $('btn-wp-video').addEventListener('click', () => chooseWallpaper('video'));
+  $('btn-wp-engine').addEventListener('click', openWallpaperEngine);
+  $('btn-wp-reset').addEventListener('click', resetWallpaper);
+
+  $('btn-wp-close').addEventListener('click', () => hide($('wp-modal')));
+  $('btn-wp-add-folder').addEventListener('click', addWallpaperFolder);
+  $('wp-modal').addEventListener('click', (event) => {
+    if (event.target === $('wp-modal')) hide($('wp-modal'));
+  });
+
+  $('btn-settings-close').addEventListener('click', closeSettings);
+  $('drawer-scrim').addEventListener('click', () => {
+    if ($('mail-drawer').classList.contains('open')) closeMailDrawer();
+    else closeSettings();
+  });
+
+  // 设置两级导航：点击分类卡片进入二级详情页，点返回回到首页
+  $('settings-cards').addEventListener('click', (event) => {
+    const card = event.target.closest('.settings-card');
+    if (card && card.dataset.section) setSettingsSection(card.dataset.section);
+  });
+  $('settings-back').addEventListener('click', () => setSettingsSection('home'));
+
+  $('s-wp-blur').addEventListener('input', (event) => {
+    const px = applyWallpaperBlur(event.target.value);
+    $('s-wp-blur-out').textContent = `${px} px`;
+  });
+
+  document.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape' && !$('wp-modal').classList.contains('hidden')) {
+      event.preventDefault();
+      hide($('wp-modal'));
+      return;
+    }
+
+    if (event.key === 'Escape' && $('mail-drawer').classList.contains('open')) {
+      event.preventDefault();
+      closeMailDrawer();
+      return;
+    }
+
+    if (event.key === 'Escape' && $('settings-drawer').classList.contains('open')) {
+      event.preventDefault();
+      // 先退到设置首页，首页上再按一次才关闭抽屉
+      if (activeSection !== 'home') setSettingsSection('home');
+      else closeSettings();
+      return;
+    }
+
+    const appVisible = !$('app-view').classList.contains('hidden');
+    if (!appVisible) return;
+
+    if (event.key === 'Escape' && state.view === 'edit') {
+      event.preventDefault();
+      if (state.selectedId) selectEntry(state.selectedId);
+      else showEmptyState();
+    }
+    if (event.ctrlKey && event.key.toLowerCase() === 'f' && state.view !== 'settings') {
+      event.preventDefault();
+      $('search').focus();
+    }
+    if (event.ctrlKey && event.key.toLowerCase() === 'n') {
+      event.preventDefault();
+      openEditor(null);
+    }
+    if (event.ctrlKey && event.key.toLowerCase() === 'l') {
+      event.preventDefault();
+      api.lock();
+    }
+  });
+
+  // 任何活动都通知主进程重置自动锁计时
+  let lastTouch = 0;
+  const touch = () => {
+    const now = Date.now();
+    if (now - lastTouch > 20000) {
+      lastTouch = now;
+      api.touch();
+    }
+  };
+  ['mousemove', 'keydown', 'click', 'wheel'].forEach((type) => {
+    document.addEventListener(type, touch, { passive: true });
+  });
+
+  api.onLocked((payload) => {
+    showLockView(payload?.reason);
+  });
+}
+
+/* ============================== 启动 ============================== */
+
+/**
+ * 给所有 [data-glass] 元素装上液态玻璃。
+ * 隐藏状态下元素尺寸为 0，库内部的 ResizeObserver 会在显示后自动补算。
+ */
+function mountGlass() {
+  if (typeof LiquidGlass === 'undefined') return;
+
+  document.querySelectorAll('[data-glass]').forEach((el) => {
+    if (el.dataset.glassReady) return;
+    el.dataset.glassReady = '1';
+
+    LiquidGlass.install(el, {
+      radius: Number(el.dataset.radius || 22),
+      band: Number(el.dataset.band || 16),
+      scale: Number(el.dataset.scale || 20),
+      blur: Number(el.dataset.blur || 8)
+    });
+  });
+}
+
+/**
+ * 给可点击的玻璃元素装上「触控水滴」互动（按压局部变形 + 跟手高光）。
+ * 首次悬停时按需安装，避免给动态生成的按钮重复监听；
+ * 用事件委托 + _lgDroplet 标记，天然覆盖运行中新增的按钮。
+ */
+function mountDroplets() {
+  if (typeof LiquidGlass === 'undefined' || !LiquidGlass.installDroplet) return;
+  const SEL = '.btn, .nav-item, .settings-card, .mini-btn, .settings-back';
+  document.addEventListener(
+    'pointerover',
+    (event) => {
+      const el = event.target && event.target.closest ? event.target.closest(SEL) : null;
+      if (el && !el._lgDroplet) {
+        el._lgDroplet = true;
+        LiquidGlass.installDroplet(el);
+      }
+    },
+    { passive: true }
+  );
+}
+
+(async function boot() {
+  bindEvents();
+  restoreGlassAlpha();
+  loadEffects();
+  bindEffectControls();
+  mountGlass();
+  mountDroplets();
+  await restoreWallpaper();
+  try {
+    await initLockView();
+  } catch (err) {
+    $('lock-error').textContent = err.message;
+    show($('lock-error'));
+  }
+})();

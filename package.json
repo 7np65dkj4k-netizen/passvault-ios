@@ -1,0 +1,25 @@
+{
+  "name": "passvault-ios",
+  "version": "1.0.0",
+  "private": true,
+  "description": "PassVault iOS 原生壳（Capacitor）——本地加密密码管理器，液态玻璃界面",
+  "scripts": {
+    "start": "npx http-server -p 5173 -c-1 .",
+    "sync": "npx cap sync",
+    "ios": "npx cap open ios"
+  },
+  "dependencies": {
+    "@capacitor/app": "^6.0.2",
+    "@capacitor/core": "^6.2.0",
+    "@capacitor/filesystem": "^6.0.2",
+    "@capacitor/haptics": "^6.0.2",
+    "@capacitor/ios": "^6.2.3",
+    "@capacitor/keyboard": "^6.0.2",
+    "@capacitor/preferences": "^6.0.2",
+    "@capacitor/status-bar": "^6.0.2"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^6.2.0",
+    "http-server": "^14.1.1"
+  }
+}
