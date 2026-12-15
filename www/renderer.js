@@ -459,6 +459,7 @@ function showLockView(reason) {
   state.createMode = false;
 
   hide($('app-view'));
+  $('app-view').classList.remove('sidebar-open', 'detail-open');
   show($('lock-view'));
 
   // 重置上次的解锁动画状态
@@ -511,7 +512,9 @@ async function enterApp() {
   renderList();
   syncSettingsControls();
 
-  if (state.entries.length > 0) {
+  // 手机竖屏：解锁后停在列表页，不要自动滑出详情
+  const narrow = window.matchMedia && window.matchMedia('(max-width: 640px)').matches;
+  if (state.entries.length > 0 && !narrow) {
     selectEntry(state.entries[0].id);
   } else {
     showEmptyState();
@@ -718,6 +721,16 @@ function syncMobileView() {
   appView.classList.toggle('detail-open', detailVisible || editorVisible);
 }
 
+/* 移动端：左侧分类抽屉 */
+function openSidebar() {
+  const appView = $('app-view');
+  if (appView) appView.classList.add('sidebar-open');
+}
+function closeSidebar() {
+  const appView = $('app-view');
+  if (appView) appView.classList.remove('sidebar-open');
+}
+
 function showEmptyState() {
   state.view = 'empty';
   state.selectedId = null;
@@ -725,6 +738,7 @@ function showEmptyState() {
   hide($('entry-form'));
   closeSettings();
   closeMailDrawer();
+  closeSidebar();
   show($('detail-empty'));
   document.querySelectorAll('.entry-item').forEach((n) => n.classList.remove('active'));
   syncMobileView();
@@ -745,6 +759,7 @@ function selectEntry(id) {
   hide($('entry-form'));
   closeSettings();
   closeMailDrawer();
+  closeSidebar();
   show($('detail-view'));
 
   renderDetail(entry);
@@ -878,6 +893,7 @@ async function openEditor(entry) {
   hide($('detail-view'));
   closeSettings();
   closeMailDrawer();
+  closeSidebar();
   show($('entry-form'));
 
   renderStrength($('f-password').value, $('pw-strength-fill'), $('pw-strength-label'));
@@ -1620,6 +1636,7 @@ function bindEvents() {
     updateNavActive();
     renderList();
     closeSettings();
+    closeSidebar();
   });
 
   $('btn-add-category').addEventListener('click', openCategoryInput);
@@ -1678,13 +1695,26 @@ function bindEvents() {
     toast('已填入生成的密码');
   });
 
-  $('btn-settings').addEventListener('click', openSettings);
-  $('btn-mail').addEventListener('click', openMailDrawer);
+  $('btn-settings').addEventListener('click', () => {
+    closeSidebar();
+    openSettings();
+  });
+  $('btn-mail').addEventListener('click', () => {
+    closeSidebar();
+    openMailDrawer();
+  });
   $('btn-mail-close').addEventListener('click', closeMailDrawer);
 
   $('btn-lock').addEventListener('click', async () => {
+    closeSidebar();
     await api.lock();
   });
+
+  // 移动端：分类抽屉的打开 / 关闭
+  const menuBtn = $('btn-menu');
+  if (menuBtn) menuBtn.addEventListener('click', openSidebar);
+  const sidebarScrim = $('sidebar-scrim');
+  if (sidebarScrim) sidebarScrim.addEventListener('click', closeSidebar);
 
   $('s-glass').addEventListener('input', (event) => {
     const percent = Number(event.target.value);
@@ -1802,6 +1832,12 @@ function bindEvents() {
   });
 
   document.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape' && $('app-view').classList.contains('sidebar-open')) {
+      event.preventDefault();
+      closeSidebar();
+      return;
+    }
+
     if (event.key === 'Escape' && !$('wp-modal').classList.contains('hidden')) {
       event.preventDefault();
       hide($('wp-modal'));
@@ -1853,7 +1889,7 @@ function bindEvents() {
       api.touch();
     }
   };
-  ['mousemove', 'keydown', 'click', 'wheel'].forEach((type) => {
+  ['mousemove', 'keydown', 'click', 'wheel', 'touchstart'].forEach((type) => {
     document.addEventListener(type, touch, { passive: true });
   });
 

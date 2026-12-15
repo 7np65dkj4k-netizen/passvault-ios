@@ -53,11 +53,13 @@ function assert(name, cond) {
   console.log('== 初始状态 ==');
   let s = await api.status();
   assert('初始未解锁', s.data.unlocked === false);
+  assert('初始无保险库', s.data.exists === false);
 
   console.log('== 创建保险库 ==');
   await api.create('demo-master-2026');
   s = await api.status();
   assert('创建后已解锁', s.data.unlocked === true);
+  assert('创建后保险库存在', s.data.exists === true);
 
   console.log('== 分类与条目 ==');
   const cat = (await api.addCategory('登录')).data;

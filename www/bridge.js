@@ -182,9 +182,17 @@
   /* ---------------- 剪贴板 ---------------- */
 
   async function copyText(text) {
-    if (navigator.clipboard && navigator.clipboard.writeText) {
-      await navigator.clipboard.writeText(text);
-    } else {
+    let done = false;
+    // WKWebView 下 clipboard API 偶发被拒，失败时退回 execCommand
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        await navigator.clipboard.writeText(text);
+        done = true;
+      }
+    } catch {
+      done = false;
+    }
+    if (!done) {
       const ta = document.createElement('textarea');
       ta.value = text;
       ta.style.position = 'fixed';
@@ -263,8 +271,11 @@
    * ============================================================ */
 
   const api = {
-    // 状态 / 解锁
-    status: wrap(async () => ({ unlocked: state.unlocked })),
+    // 状态 / 解锁（exists 必须返回：渲染器据此区分「首次创建」与「解锁」）
+    status: wrap(async () => ({
+      unlocked: state.unlocked,
+      exists: !!(await store.get(PREF_KEY))
+    })),
 
     info: wrap(async () => ({
       version: '1.0.0',
@@ -491,11 +502,13 @@
       : navigator.storage.persist().catch(() => {});
   }
 
-  // iOS 没有 Steam / Wallpaper Engine，隐藏对应入口
+  // iOS 没有 Steam / Wallpaper Engine，隐藏对应入口并改掉文案
   document.addEventListener('DOMContentLoaded', () => {
     const btn = document.getElementById('btn-wp-engine');
     if (btn) btn.style.display = 'none';
     const addFolder = document.getElementById('btn-wp-add-folder');
     if (addFolder) addFolder.style.display = 'none';
+    const wpSub = document.querySelector('[data-section="wallpaper"] .settings-card-sub');
+    if (wpSub) wpSub.textContent = '图片 · 视频 · 模糊';
   });
 })();
