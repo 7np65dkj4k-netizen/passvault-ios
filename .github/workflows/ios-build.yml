@@ -7,7 +7,10 @@ on:
 
 jobs:
   build:
-    runs-on: macos-latest
+    # 用 Intel 版 macOS 15 runner（4 核 14G）；macos-latest 是 arm64 免费池，
+    # 容量紧张时会出现 "The job was not acquired by Runner" 直接失败
+    runs-on: macos-15-intel
+    timeout-minutes: 45
     steps:
       - name: Checkout
         uses: actions/checkout@v4
