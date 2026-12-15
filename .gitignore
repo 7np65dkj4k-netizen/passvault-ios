@@ -3,4 +3,6 @@ build/
 ios/
 Payload/
 *.ipa
+passvault-backup-*.json
+*.bak
 .DS_Store
