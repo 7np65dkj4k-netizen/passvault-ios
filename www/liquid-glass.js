@@ -21,6 +21,13 @@
   let counter = 0;
   const mapCache = new Map();
 
+  // backdrop-filter 里引用 SVG 滤镜（url(#id)）目前只有 Chromium 支持；
+  // Safari / iOS WKWebView 会把整条声明当作非法丢弃 —— 不仅没有折射，连模糊都没了。
+  // 非 Chromium 环境退回「原生模糊 + 饱和度」，折射观感由 CSS 高光/内阴影补偿。
+  const ua = (typeof navigator !== 'undefined' && navigator.userAgent) || '';
+  const SUPPORTS_SVG_BACKDROP =
+    /Chrome\//.test(ua) && !/CriOS|FxiOS|EdgiOS|OPiOS/.test(ua);
+
   function ensureDefs() {
     if (defsRoot && defsRoot.isConnected) return defsRoot;
     const svg = document.createElementNS(SVG_NS, 'svg');
@@ -130,6 +137,16 @@
       const h = el.offsetHeight;
       if (!w || !h) return;
 
+      const blurPart = `blur(${blur}px) saturate(${saturate}) brightness(${brightness})`;
+
+      // Safari / WKWebView：跳过 SDF 贴图和 SVG 滤镜，直接用原生 backdrop blur
+      if (!SUPPORTS_SVG_BACKDROP) {
+        el.style.webkitBackdropFilter = blurPart;
+        el.style.backdropFilter = blurPart;
+        el.dataset.lgFallback = '1';
+        return;
+      }
+
       const mapUrl = buildNormalMap(w, h, radius, band);
       const id = `lg-filter-${++counter}`;
 
@@ -162,6 +179,7 @@
 
       el.style.backdropFilter =
         `blur(${blur}px) saturate(${saturate}) brightness(${brightness}) url(#${id})`;
+      el.style.webkitBackdropFilter = blurPart;
       el.dataset.lgFilter = id;
     };
 
@@ -252,38 +270,48 @@
   function installDroplet(el, options = {}) {
     const size = options.bumpSize ?? 96;
     const maxScale = options.scale ?? 18;
-    const mapUrl = buildBumpMap(size);
 
-    const id = `lg-bump-${++counter}`;
-    const filter = document.createElementNS(SVG_NS, 'filter');
-    filter.setAttribute('id', id);
-    filter.setAttribute('x', '0');
-    filter.setAttribute('y', '0');
-    filter.setAttribute('width', '100%');
-    filter.setAttribute('height', '100%');
-    filter.setAttribute('color-interpolation-filters', 'sRGB');
+    // 只有 Chromium 能渲染 backdrop 里的位移滤镜；其他内核保留跟手高光即可。
+    // 注意：不能给 --lg-bump 注入 url()，否则会把按钮自己的 backdrop-filter 声明弄失效。
+    const canBump = SUPPORTS_SVG_BACKDROP;
+    let id = '';
+    let feImage = null;
+    let feDisp = null;
 
-    const feImage = document.createElementNS(SVG_NS, 'feImage');
-    feImage.setAttribute('href', mapUrl);
-    feImage.setAttribute('x', '0');
-    feImage.setAttribute('y', '0');
-    feImage.setAttribute('width', String(size));
-    feImage.setAttribute('height', String(size));
-    feImage.setAttribute('preserveAspectRatio', 'none');
-    feImage.setAttribute('result', 'bump');
+    if (canBump) {
+      const mapUrl = buildBumpMap(size);
 
-    const feDisp = document.createElementNS(SVG_NS, 'feDisplacementMap');
-    feDisp.setAttribute('in', 'SourceGraphic');
-    feDisp.setAttribute('in2', 'bump');
-    feDisp.setAttribute('scale', '0');
-    feDisp.setAttribute('xChannelSelector', 'R');
-    feDisp.setAttribute('yChannelSelector', 'G');
+      id = `lg-bump-${++counter}`;
+      const filter = document.createElementNS(SVG_NS, 'filter');
+      filter.setAttribute('id', id);
+      filter.setAttribute('x', '0');
+      filter.setAttribute('y', '0');
+      filter.setAttribute('width', '100%');
+      filter.setAttribute('height', '100%');
+      filter.setAttribute('color-interpolation-filters', 'sRGB');
 
-    filter.append(feImage, feDisp);
-    ensureDefs().appendChild(filter);
+      feImage = document.createElementNS(SVG_NS, 'feImage');
+      feImage.setAttribute('href', mapUrl);
+      feImage.setAttribute('x', '0');
+      feImage.setAttribute('y', '0');
+      feImage.setAttribute('width', String(size));
+      feImage.setAttribute('height', String(size));
+      feImage.setAttribute('preserveAspectRatio', 'none');
+      feImage.setAttribute('result', 'bump');
 
-    // 注入滤镜引用，让元素的 class 规则（含 var(--lg-bump)）生效
-    el.style.setProperty('--lg-bump', `url(#${id})`);
+      feDisp = document.createElementNS(SVG_NS, 'feDisplacementMap');
+      feDisp.setAttribute('in', 'SourceGraphic');
+      feDisp.setAttribute('in2', 'bump');
+      feDisp.setAttribute('scale', '0');
+      feDisp.setAttribute('xChannelSelector', 'R');
+      feDisp.setAttribute('yChannelSelector', 'G');
+
+      filter.append(feImage, feDisp);
+      ensureDefs().appendChild(filter);
+
+      // 注入滤镜引用，让元素的 class 规则（含 var(--lg-bump)）生效
+      el.style.setProperty('--lg-bump', `url(#${id})`);
+    }
 
     // 跟随指针的高光层
     let spec = el.querySelector(':scope > .lg-spec');
@@ -307,7 +335,7 @@
       // 弹簧逼近目标：按下快速鼓起，松手缓缓回平（水珠沉降感）
       scaleCur += (scaleTarget - scaleCur) * Math.min(1, dt * 16);
       if (scaleTarget === 0 && Math.abs(scaleCur) < 0.04) scaleCur = 0;
-      feDisp.setAttribute('scale', scaleCur.toFixed(2));
+      if (feDisp) feDisp.setAttribute('scale', scaleCur.toFixed(2));
       if (active || scaleCur > 0.1) {
         raf = requestAnimationFrame(frame);
       } else {
@@ -316,6 +344,7 @@
       }
     };
     const kick = () => {
+      if (!feDisp) return; // 无位移滤镜时只需要高光层，不必跑动画帧
       if (!raf) {
         lastT = performance.now();
         raf = requestAnimationFrame(frame);
@@ -330,8 +359,10 @@
       spec.style.setProperty('--my', `${py}px`);
       spec.style.opacity = active ? '1' : '0.22';
       if (active) {
-        feImage.setAttribute('x', String(Math.max(-size, px - size / 2)));
-        feImage.setAttribute('y', String(Math.max(-size, py - size / 2)));
+        if (feImage) {
+          feImage.setAttribute('x', String(Math.max(-size, px - size / 2)));
+          feImage.setAttribute('y', String(Math.max(-size, py - size / 2)));
+        }
         kick();
       }
     };
@@ -358,7 +389,7 @@
 
     return {
       destroy() {
-        document.getElementById(id)?.remove();
+        if (id) document.getElementById(id)?.remove();
         el.style.removeProperty('--lg-bump');
         spec?.remove();
         el.removeEventListener('pointermove', onMove);
