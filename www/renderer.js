@@ -2061,15 +2061,18 @@ function mountDroplets() {
   }
 }
 
-/* ============================== 底部导航栏：液态高光 + 手指拖动选中 ============================== */
+/* ============================== 底部导航栏：液态高光 + 弹簧物理拖动 ============================== */
 
 /**
- * iOS 26 原生风格的状态栏交互：
- *   - 手指按在状态栏上左右拖动：高亮气泡跟手走，随速度被拉长/压扁（果冻形变）
- *   - 经过哪个标签，哪个标签的图标/文字就放大加粗（实时预览）
- *   - 松手后气泡用弹簧曲线弹到最近的标签位置，并切换页面
- *   - 玻璃上的高光始终跟随手指位置（--tx/--ty）
- *   - 轻点仍然走普通 click（不拖动时不影响原有逻辑）
+ * iOS 26 原生风格的状态栏交互（带物理引擎）：
+ *   - 气泡不是硬贴在手指上，而是一颗有质量的「液滴」：用弹簧（刚度 520 / 阻尼 30）追手指，
+ *     所以起手有轻微滞后、跟手顺滑
+ *   - 实时速度驱动挤压拉伸：拖得越快，沿运动方向拉得越长、垂直方向压得越扁
+ *   - 拖到两端有橡皮筋阻尼（越界只跟一点点），松手弹回
+ *   - 松手按惯性投射落点（速度 × 0.16s），再用欠阻尼弹簧（刚度 300 / 阻尼 19）过冲回弹到目标标签
+ *   - 气泡滑过哪个标签，该标签图标就「啵」地弹一下 + 轻触感（Capacitor Haptics）
+ *   - 玻璃高光始终跟随手指（--tx/--ty），气泡表面也有一团跟手高光（--px/--py）
+ *   - 轻点不拖动时完全不影响原有 click 逻辑
  */
 function mountTabbarGlow() {
   const bar = $('tabbar');
@@ -2084,6 +2087,19 @@ function mountTabbarGlow() {
 
   let drag = null;
   let suppressClick = false;
+  let phys = null; // { x, vx, target, mode: 'drag' | 'snap', idx }
+  let raf = 0;
+  let lastT = 0;
+
+  // 触感反馈：iPhone 上气泡滑过标签 / 吸附落位时轻轻一震（浏览器里静默跳过）
+  const haptic = (style = 'LIGHT') => {
+    try {
+      const H = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.Haptics;
+      if (H && H.impact) H.impact({ style });
+    } catch {
+      /* 忽略 */
+    }
+  };
 
   const setGlow = (clientX, clientY, on) => {
     const rect = bar.getBoundingClientRect();
@@ -2101,14 +2117,19 @@ function mountTabbarGlow() {
     return { trackLeft, trackWidth, pillW: trackWidth / Math.max(1, items.length) };
   };
 
-  const indexAt = (clientX) => {
-    const { trackLeft, trackWidth } = geometry();
-    const i = Math.floor(((clientX - trackLeft) / trackWidth) * items.length);
-    return Math.min(items.length - 1, Math.max(0, i));
-  };
+  const currentIdx = () => Math.max(0, TABS.indexOf(document.querySelector('.tab-item.active')?.dataset.tab || 'list'));
 
-  const previewActive = (idx) => {
-    items.forEach((btn, i) => btn.classList.toggle('active', i === idx));
+  const previewActive = (idx, pop) => {
+    items.forEach((btn, i) => {
+      const on = i === idx;
+      if (btn.classList.contains('active') === on) return;
+      btn.classList.toggle('active', on);
+      if (on && pop) {
+        btn.classList.remove('pop');
+        void btn.offsetWidth;
+        btn.classList.add('pop');
+      }
+    });
   };
 
   // 和三个标签原本的 click 行为保持一致
@@ -2127,15 +2148,71 @@ function mountTabbarGlow() {
     }
   };
 
+  // 把物理位置写进气泡：translate 跟位置，scale 按速度做挤压拉伸
+  const paintPill = (x, vx) => {
+    const stretch = Math.min(0.16, Math.abs(vx) / 2600);
+    pill.style.translate = `${x}px 0px`;
+    pill.style.scale = `${1 + stretch} ${1 - stretch * 0.55}`;
+  };
+
+  const tick = (t) => {
+    if (!phys) { raf = 0; return; }
+    const dt = Math.min(0.032, Math.max(0.008, (t - lastT) / 1000 || 0.016));
+    lastT = t;
+
+    // 拖拽：硬弹簧 + 较高阻尼（跟手、带一点点质量滞后）
+    // 松手：欠阻尼弹簧（阻尼比约 0.55，会明显过冲再回落，Q 弹）
+    const k = phys.mode === 'drag' ? 520 : 300;
+    const c = phys.mode === 'drag' ? 30 : 19;
+    const a = (phys.target - phys.x) * k - phys.vx * c;
+    phys.vx += a * dt;
+    phys.x += phys.vx * dt;
+
+    if (phys.mode === 'snap' && Math.abs(phys.target - phys.x) < 0.35 && Math.abs(phys.vx) < 4) {
+      // 落位：交回 CSS 变量（--tab-index 已在松手时设为目标），避免视觉跳变
+      phys.x = phys.target;
+      phys.vx = 0;
+      paintPill(phys.x, 0);
+      const idx = phys.idx;
+      phys = null;
+      raf = 0;
+      pill.style.translate = '';
+      pill.style.scale = '';
+      bar.classList.remove('dragging');
+      haptic('LIGHT');
+      return;
+    }
+
+    paintPill(phys.x, phys.vx);
+
+    if (phys.mode === 'drag') {
+      const { pillW } = geometry();
+      // 气泡中心跨过标签中线 → 预览该标签
+      const idx = Math.min(items.length - 1, Math.max(0, Math.round(phys.x / pillW)));
+      if (idx !== phys.idx) {
+        phys.idx = idx;
+        previewActive(idx, true);
+        haptic('LIGHT');
+      }
+    }
+
+    raf = requestAnimationFrame(tick);
+  };
+
   bar.addEventListener('pointerdown', (e) => {
     if (!mq.matches) return;
     if (e.pointerType === 'mouse' && e.button !== 0) return;
+    const { pillW } = geometry();
+    const idx = currentIdx();
+    // 如果上一次吸附动画还没结束，就把它当前的位置当成起点
+    const startPx = phys && phys.mode === 'snap' ? phys.x : idx * pillW;
     drag = {
       id: e.pointerId,
       startX: e.clientX,
       startY: e.clientY,
       moved: false,
-      hover: Number(inner.style.getPropertyValue('--tab-index') || 0),
+      startPx,
+      idx,
       lastX: e.clientX,
       lastT: performance.now(),
     };
@@ -2149,32 +2226,31 @@ function mountTabbarGlow() {
     const dx = e.clientX - drag.startX;
     const dy = e.clientY - drag.startY;
     if (!drag.moved) {
-      // 超过 7px 才算拖动，避免轻点被误判
       if (Math.hypot(dx, dy) < 7) return;
       drag.moved = true;
       bar.classList.add('dragging');
       try { bar.setPointerCapture(e.pointerId); } catch {}
+      // 启动物理：从当前气泡位置开始
+      if (raf) { cancelAnimationFrame(raf); raf = 0; }
+      phys = { x: drag.startPx, vx: 0, target: drag.startPx, mode: 'drag', idx: drag.idx };
+      pill.style.setProperty('--pspec', '1');
+      lastT = performance.now();
+      raf = requestAnimationFrame(tick);
     }
     e.preventDefault();
     const { trackLeft, trackWidth, pillW } = geometry();
-    const raw = e.clientX - trackLeft - pillW / 2;
-    const x = Math.min(trackWidth - pillW, Math.max(0, raw));
-    pill.style.translate = `${x}px 0px`;
+    let target = e.clientX - trackLeft - pillW / 2;
+    // 两端橡皮筋：越界部分只跟 28%，越拉越费劲
+    const maxX = trackWidth - pillW;
+    if (target < 0) target *= 0.28;
+    else if (target > maxX) target = maxX + (target - maxX) * 0.28;
+    if (phys) phys.target = target;
 
-    // 速度 → 气泡沿拖动方向被拉长（果冻/水滴形变）
-    const now = performance.now();
-    const dt = Math.max(0.008, (now - drag.lastT) / 1000);
-    const v = (e.clientX - drag.lastX) / dt;
-    drag.lastX = e.clientX;
-    drag.lastT = now;
-    const stretch = Math.min(0.12, Math.abs(v) / 4200);
-    pill.style.scale = `${1 + stretch} ${1 - stretch * 0.55}`;
+    // 气泡表面跟手高光
+    const pr = pill.getBoundingClientRect();
+    pill.style.setProperty('--px', `${e.clientX - pr.left}px`);
+    pill.style.setProperty('--py', `${e.clientY - pr.top}px`);
 
-    const idx = indexAt(e.clientX);
-    if (idx !== drag.hover) {
-      drag.hover = idx;
-      previewActive(idx);
-    }
     setGlow(e.clientX, e.clientY, true);
   });
 
@@ -2191,13 +2267,21 @@ function mountTabbarGlow() {
     // 拖动结束后浏览器还会补发一次 click，屏蔽掉避免二次切换
     suppressClick = true;
     setTimeout(() => { suppressClick = false; }, 80);
+    pill.style.setProperty('--pspec', '0');
 
-    bar.classList.remove('dragging'); // 恢复弹簧过渡
-    pill.style.scale = '';
-    const idx = Math.min(items.length - 1, Math.max(0, d.hover));
-    selectTab(TABS[idx]); // 设置 --tab-index / 选中态 / 打开对应页面（此时 inline translate 仍锁住当前位置）
-    void pill.offsetWidth; // 让过渡从「当前手指位置」开始
-    pill.style.translate = ''; // 交给 CSS 变量，弹簧滑到目标标签
+    if (!phys) return;
+    // 惯性投射落点：甩得越快落点越靠后，再由欠阻尼弹簧带着过冲滑回目标标签
+    const { pillW } = geometry();
+    const projected = phys.x + phys.vx * 0.16;
+    const idx = Math.min(items.length - 1, Math.max(0, Math.round(projected / pillW)));
+    phys.idx = idx;
+    phys.mode = 'snap';
+    phys.target = idx * pillW;
+    // 保留当前速度作为惯性
+    selectTab(TABS[idx]);
+    pill.classList.remove('jelly'); // 物理已经在做形变，不要再叠 CSS 果冻动画
+    lastT = performance.now();
+    if (!raf) raf = requestAnimationFrame(tick);
   };
 
   bar.addEventListener('pointerup', endDrag);

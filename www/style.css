@@ -2433,10 +2433,31 @@ html.kb-open .lock-brand .logo { animation: none; }
   .tab-pill.jelly {
     animation: pill-jelly 0.56s cubic-bezier(0.34, 1.56, 0.64, 1);
   }
-  /* 手指按住拖动时：气泡跟手走（不要过渡），速度带来的拉伸形变由 JS 写入 scale */
+  /* 气泡表面的跟手高光：拖动时高光随手指在气泡表面滑动（JS 写入 --px/--py/--pspec） */
+  .tab-pill::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    pointer-events: none;
+    opacity: var(--pspec, 0);
+    transition: opacity 0.22s ease;
+    background: radial-gradient(58px circle at var(--px, 50%) var(--py, 50%),
+      rgba(255, 255, 255, 0.62) 0%,
+      rgba(255, 255, 255, 0.14) 45%,
+      transparent 72%);
+  }
+  /* 手指按住拖动时：气泡由弹簧物理驱动（JS 每帧写 translate/scale），关掉 CSS 过渡 */
   .tabbar.dragging .tab-pill { transition: none; }
   .tabbar.dragging .tab-item { transform: none !important; }
   .tabbar.dragging { cursor: grabbing; }
+  /* 气泡滑过某个标签时，该标签图标「啵」地弹一下 */
+  @keyframes tab-pop {
+    0%   { transform: translateY(0) scale(1); }
+    45%  { transform: translateY(-2px) scale(1.22); }
+    100% { transform: translateY(-1px) scale(1.10); }
+  }
+  .tab-item.pop svg { animation: tab-pop 0.36s cubic-bezier(0.34, 1.56, 0.64, 1); }
   .tab-item {
     position: relative;
     z-index: 1;
