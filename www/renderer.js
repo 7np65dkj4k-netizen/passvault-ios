@@ -107,11 +107,11 @@ function applyGlassAlpha(value) {
   // 玻璃调得越透，背景越花，字体越容易看不清。
   // 低于阈值时给玻璃面板里的文字加一层白色弥散光晕（见 CSS .glass-lowalpha），
   // 这样玻璃可以很通透，字体在任何壁纸上都保持清晰。
-  document.documentElement.classList.toggle('glass-lowalpha', alpha < 0.38);
+  document.documentElement.classList.toggle('glass-lowalpha', alpha < 0.45);
 
   // 抽屉（设置 / 邮箱）玻璃浓度联动：用户调得越透，抽屉也越透。
   // 范围 0.55–0.80，配合 backdrop-filter 强磨砂，玻璃既通透、文字又压得住。
-  const drawerAlpha = Math.round((0.55 + ((alpha - 0.08) / 0.80) * 0.22) * 100) / 100;
+  const drawerAlpha = Math.round((0.20 + ((alpha - 0.08) / 0.80) * 0.68) * 100) / 100;
   document.documentElement.style.setProperty('--drawer-alpha', String(drawerAlpha));
 
   try {
@@ -187,8 +187,8 @@ function renderStrength(password, fillEl, labelEl) {
     if (wrapper) wrapper.classList.add('is-empty');
     fillEl.style.width = '0';
     labelEl.textContent = '';
-    root.style.setProperty('--aurora-color', 'rgba(120,180,200,0.55)');
-    root.style.setProperty('--aurora-color2', 'rgba(150,130,200,0.40)');
+    root.style.setProperty('--aurora-color', 'rgba(255,255,255,0.85)');
+    root.style.setProperty('--aurora-color2', 'rgba(255,255,255,0.55)');
     return;
   }
   if (wrapper) wrapper.classList.remove('is-empty');
@@ -199,9 +199,9 @@ function renderStrength(password, fillEl, labelEl) {
   labelEl.textContent = label;
   labelEl.style.color = level ? STRENGTH_COLORS[level] : '';
 
-  // 极光背景随密码强度变色（弱偏红 → 强偏青）
-  root.style.setProperty('--aurora-color', level ? STRENGTH_COLORS[level] : 'rgba(120,180,200,0.55)');
-  root.style.setProperty('--aurora-color2', level ? STRENGTH_COLORS[Math.min(5, level + 1)] : 'rgba(150,130,200,0.40)');
+  // 极光背景固定为中性白色柔光：界面不掺任何色相（强度色只用于密码强度条本身）
+  root.style.setProperty('--aurora-color', 'rgba(255,255,255,0.85)');
+  root.style.setProperty('--aurora-color2', 'rgba(255,255,255,0.55)');
 }
 
 /* ============================== 视觉效果（视觉玩具） ============================== */

@@ -302,7 +302,7 @@
     })),
 
     info: wrap(async () => ({
-      version: '1.0.3',
+      version: '1.0.4',
       platform: 'ios',
       name: 'PassVault'
     })),
