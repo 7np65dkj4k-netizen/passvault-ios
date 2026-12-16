@@ -215,23 +215,31 @@ html.effects-tilt .entry-item.tilting {
     0 2px 8px rgba(31, 41, 55, 0.07);
 }
 
-/* 镜面高光：只保留顶部边缘的一道亮边，铺满整块会糊成白板 */
+/* 边缘折射环：只在最外圈 5px 形成一圈「透镜」。
+   backdrop-filter 对边缘做更高饱和/亮度的采样，视觉上像背景在玻璃边缘被弯折、
+   聚光；中间的模糊与烟色底纹由 .glass-bg 负责，二者叠出通透的液态玻璃。 */
 .glass::before {
   content: "";
   position: absolute;
   inset: 0;
   border-radius: inherit;
-  background: linear-gradient(180deg,
-    rgba(255, 255, 255, 0.55) 0%,
-    rgba(255, 255, 255, 0.12) 5%,
-    transparent 11%);
   pointer-events: none;
   z-index: 2;
+  padding: 5px;
+  -webkit-backdrop-filter: saturate(200%) brightness(1.12) contrast(1.08);
+  backdrop-filter: saturate(200%) brightness(1.12) contrast(1.08);
+  -webkit-mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  mask-composite: exclude;
 }
 
-/* 边缘高光圈 + 内侧厚度。
-   玻璃的「厚度感」主要来自这一圈内侧的柔和暗影 ——
-   它模拟光线在弯曲边缘的衰减，比任何折射滤镜都更能让人读出「这是一块玻璃」。 */
+/* 亮边 + 内反射：对应参考实现里的 sharp / reflect 两层 ——
+   1px 的对角亮线勾出玻璃切面，2px 的柔光在边缘内侧形成一圈反光。 */
 .glass::after {
   content: "";
   position: absolute;
@@ -240,22 +248,28 @@ html.effects-tilt .entry-item.tilting {
   pointer-events: none;
   z-index: 2;
   box-shadow:
-    inset 0 0 0 1px rgba(255, 255, 255, 0.92),
-    inset 0 1.5px 0 rgba(255, 255, 255, 1),
-    inset 0 -1.5px 0 rgba(255, 255, 255, 0.55),
-    inset 0 0 22px -8px rgba(72, 64, 52, 0.16),
-    inset 0 12px 18px -16px rgba(255, 255, 255, 0.95);
+    inset 1px 1px 0 0 rgba(255, 255, 255, 0.55),
+    inset -1px -1px 0 0 rgba(255, 255, 255, 0.62),
+    inset 2px 2px 6px 2px rgba(255, 255, 255, 0.20),
+    inset -2px -2px 4px -1px rgba(255, 255, 255, 0.20);
 }
 
 /* 底纹必须画在滤镜元素自己身上：
    backdrop-filter 先处理背景，元素自身的 background 再叠在上面。
-   如果把底纹放在父元素，它会先盖住壁纸，滤镜就只能过滤到一张被洗白的图。 */
+   如果把底纹放在父元素，它会先盖住壁纸，滤镜就只能过滤到一张被洗白的图。
+   通透配方：一层很淡的冷灰烟熏（像参考实现里的 rgba(0,0,0,0.12)）+ 顶部白色反光，
+   白色反光的浓度仍由设置里的「玻璃透明度」--glass-alpha 控制。 */
 .glass-bg {
   position: absolute;
   inset: 0;
   z-index: 0;
   pointer-events: none;
-  background: rgba(255, 255, 255, var(--glass-alpha, 0.55));
+  background:
+    linear-gradient(180deg,
+      rgba(255, 255, 255, calc(var(--glass-alpha, 0.55) * 0.42 + 0.05)) 0%,
+      rgba(255, 255, 255, calc(var(--glass-alpha, 0.55) * 0.10)) 34%,
+      rgba(255, 255, 255, calc(var(--glass-alpha, 0.55) * 0.16)) 100%),
+    rgba(18, 20, 24, 0.10);
 }
 
 .glass-inner { position: relative; z-index: 3; }
@@ -300,94 +314,21 @@ html.effects-tilt .entry-item.tilting {
   text-shadow: none;
 }
 
-/* ============ WebKit（iPhone）液态玻璃增强 ============
-   WKWebView 不支持 backdrop-filter 里的 SVG 位移折射，
-   这里用「更强的模糊 + 高饱和 + 玻璃边缘高光 + 轻微色散描边」来补足质感，
-   尽量贴近桌面 Chromium 的液态玻璃观感。 */
-html.lg-webkit .glass-bg {
-  background:
-    linear-gradient(180deg,
-      rgba(255, 255, 255, calc(var(--glass-alpha, 0.55) * 0.92 + 0.06)) 0%,
-      rgba(255, 255, 255, calc(var(--glass-alpha, 0.55) * 0.70)) 48%,
-      rgba(255, 255, 255, calc(var(--glass-alpha, 0.55) * 0.80)) 100%);
-}
+/* ============ WebKit（iPhone）液态玻璃补充 ============
+   WKWebView 不支持 backdrop-filter 里的 SVG 位移折射（feDisplacementMap），
+   所以边缘折射在 iPhone 上由 .glass::before 的高饱和/高亮边缘环模拟；
+   中间部分保持和参考实现一致的通透：轻模糊 + 淡烟色 + 亮边 + 内反射。 */
 html.lg-webkit .glass::before {
-  background: linear-gradient(180deg,
-    rgba(255, 255, 255, 0.72) 0%,
-    rgba(255, 255, 255, 0.18) 6%,
-    transparent 14%);
-}
-html.lg-webkit .glass::after {
-  box-shadow:
-    inset 0 0 0 1px rgba(255, 255, 255, 0.96),
-    inset 0 2px 1px -0.5px rgba(255, 255, 255, 1),
-    inset 0 -2px 2px -0.5px rgba(255, 255, 255, 0.55),
-    inset 0 0 26px -6px rgba(255, 255, 255, 0.55),
-    inset 2px 0 7px -4px rgba(120, 195, 255, 0.36),
-    inset -2px 0 7px -4px rgba(255, 150, 205, 0.32);
-}
-
-/* 手机侧栏抽屉要保持足够不透明，避免文字压在复杂背景上 */
-html.lg-webkit .sidebar .glass-bg {
-  background: rgba(250, 249, 246, 0.9);
-}
-
-/* WebKit 下的按钮：加一层自上而下的玻璃渐变和更亮的边缘 */
-html.lg-webkit .btn:not(.btn-primary):not(.btn-icon),
-html.lg-webkit .mini-btn {
-  background: linear-gradient(180deg,
-    rgba(255, 255, 255, 0.74) 0%,
-    rgba(255, 255, 255, 0.46) 52%,
-    rgba(255, 255, 255, 0.58) 100%);
-  box-shadow:
-    inset 0 0 0 1px rgba(255, 255, 255, 0.92),
-    inset 0 2px 1px -0.5px rgba(255, 255, 255, 1),
-    inset 0 -2px 2px -0.5px rgba(255, 255, 255, 0.5),
-    inset 0 0 14px -4px rgba(255, 255, 255, 0.75),
-    0 4px 14px rgba(16, 24, 40, 0.14),
-    0 1px 3px rgba(16, 24, 40, 0.08);
-}
-html.lg-webkit .btn-icon {
-  background:
-    linear-gradient(180deg, rgba(255, 255, 255, 0.82) 0%, rgba(255, 255, 255, 0.56) 55%, rgba(255, 255, 255, 0.68) 100%);
-  box-shadow:
-    inset 0 0 0 1px rgba(255, 255, 255, 0.96),
-    inset 0 2px 1px -0.5px rgba(255, 255, 255, 1),
-    inset 0 -2px 2px -0.5px rgba(255, 255, 255, 0.55),
-    inset 0 0 14px -4px rgba(255, 255, 255, 0.8),
-    0 4px 12px rgba(16, 24, 40, 0.15),
-    0 1px 3px rgba(16, 24, 40, 0.08);
-}
-html.lg-webkit .btn-primary {
-  background: linear-gradient(180deg,
-    rgba(84, 122, 148, 0.84) 0%,
-    rgba(48, 80, 102, 0.90) 55%,
-    rgba(38, 66, 86, 0.92) 100%);
-  box-shadow:
-    inset 0 0 0 1px rgba(255, 255, 255, 0.48),
-    inset 0 2px 1px -0.5px rgba(255, 255, 255, 0.75),
-    inset 0 -2px 3px rgba(0, 0, 0, 0.18),
-    0 7px 22px rgba(40, 64, 82, 0.34),
-    0 1px 3px rgba(40, 64, 82, 0.22);
+  -webkit-backdrop-filter: saturate(210%) brightness(1.14) contrast(1.10);
+  backdrop-filter: saturate(210%) brightness(1.14) contrast(1.10);
 }
 html.lg-webkit .lg-spec {
   mix-blend-mode: normal;
   background:
     radial-gradient(circle at var(--mx, 50%) var(--my, 50%),
-      rgba(255, 255, 255, 0.78),
-      rgba(255, 255, 255, 0.22) 32%,
+      rgba(255, 255, 255, 0.72),
+      rgba(255, 255, 255, 0.20) 32%,
       transparent 64%);
-}
-/* 小控件上的背景模糊减半：一层层嵌套的 backdrop blur 在手机上很吃 GPU，
-   容易掉帧、让点击感觉「发木」，观感差异却很小 */
-html.lg-webkit .btn,
-html.lg-webkit .mini-btn {
-  -webkit-backdrop-filter: blur(8px) saturate(160%);
-  backdrop-filter: blur(8px) saturate(160%);
-}
-html.lg-webkit .btn-icon {
-  -webkit-backdrop-filter: blur(10px) saturate(170%);
-  backdrop-filter: blur(10px) saturate(170%);
 }
 
 /* ============ 液态玻璃触控互动（水滴） ============ */
@@ -508,19 +449,23 @@ select {
   font-size: 13px;
   font-weight: 500;
   color: var(--text);
-  background: rgba(255, 255, 255, 0.40);
+  background: linear-gradient(180deg,
+    rgba(255, 255, 255, 0.30) 0%,
+    rgba(255, 255, 255, 0.10) 52%,
+    rgba(255, 255, 255, 0.16) 100%);
   border: none;
   border-radius: 999px;
   cursor: pointer;
   white-space: nowrap;
-  -webkit-backdrop-filter: blur(18px) saturate(180%) var(--lg-bump, );
-  backdrop-filter: blur(18px) saturate(180%) var(--lg-bump, );
+  -webkit-backdrop-filter: blur(2px) saturate(150%) var(--lg-bump, );
+  backdrop-filter: blur(2px) saturate(150%) var(--lg-bump, );
   box-shadow:
-    inset 0 0 0 1px rgba(255, 255, 255, 0.80),
-    inset 0 1.5px 0 rgba(255, 255, 255, 0.98),
-    inset 0 -1.5px 0 rgba(255, 255, 255, 0.45),
-    0 3px 12px rgba(16, 24, 40, 0.12),
-    0 1px 2px rgba(16, 24, 40, 0.06);
+    inset 1px 1px 0 0 rgba(255, 255, 255, 0.62),
+    inset -1px -1px 0 0 rgba(255, 255, 255, 0.58),
+    inset 2px 2px 6px 2px rgba(255, 255, 255, 0.20),
+    inset -2px -2px 4px -1px rgba(255, 255, 255, 0.18),
+    0 4px 14px rgba(16, 24, 40, 0.14),
+    0 1px 3px rgba(16, 24, 40, 0.08);
   transition:
     transform 0.18s cubic-bezier(0.34, 1.4, 0.64, 1),
     background 0.18s ease,
@@ -532,9 +477,9 @@ select {
   position: absolute;
   inset: 0;
   background: linear-gradient(158deg,
-    rgba(255, 255, 255, 0.78) 0%,
-    rgba(255, 255, 255, 0.20) 32%,
-    transparent 52%);
+    rgba(255, 255, 255, 0.30) 0%,
+    rgba(255, 255, 255, 0.06) 28%,
+    transparent 46%);
   pointer-events: none;
   transition: opacity 0.25s ease;
 }
@@ -545,57 +490,69 @@ select {
 .btn > .lg-spec { position: absolute; z-index: 0; }
 
 .btn:hover:not(:disabled) {
-  background: rgba(255, 255, 255, 0.68);
+  background: linear-gradient(180deg,
+    rgba(255, 255, 255, 0.46) 0%,
+    rgba(255, 255, 255, 0.20) 52%,
+    rgba(255, 255, 255, 0.26) 100%);
   box-shadow:
-    inset 0 0 0 1px rgba(255, 255, 255, 1),
-    inset 0 1.5px 0 rgba(255, 255, 255, 1),
-    inset 0 -1.5px 0 rgba(255, 255, 255, 0.6),
-    0 4px 14px rgba(16, 24, 40, 0.14),
-    0 1px 3px rgba(16, 24, 40, 0.08);
+    inset 1px 1px 0 0 rgba(255, 255, 255, 0.78),
+    inset -1px -1px 0 0 rgba(255, 255, 255, 0.66),
+    inset 2px 2px 6px 2px rgba(255, 255, 255, 0.26),
+    inset -2px -2px 4px -1px rgba(255, 255, 255, 0.22),
+    0 5px 16px rgba(16, 24, 40, 0.16),
+    0 1px 3px rgba(16, 24, 40, 0.10);
 }
 
 /* 按下：玻璃被压扁，高光收紧 */
 .btn:active:not(:disabled) {
   transform: scale(0.955);
-  background: rgba(255, 255, 255, 0.85);
+  background: linear-gradient(180deg,
+    rgba(255, 255, 255, 0.56) 0%,
+    rgba(255, 255, 255, 0.30) 52%,
+    rgba(255, 255, 255, 0.34) 100%);
   box-shadow:
-    inset 0 0 0 1px rgba(255, 255, 255, 0.95),
-    inset 0 1px 4px rgba(16, 24, 40, 0.10),
-    0 1px 3px rgba(16, 24, 40, 0.08);
+    inset 1px 1px 0 0 rgba(255, 255, 255, 0.85),
+    inset -1px -1px 0 0 rgba(255, 255, 255, 0.65),
+    inset 0 1px 5px rgba(16, 24, 40, 0.10),
+    0 1px 4px rgba(16, 24, 40, 0.10);
   transition-duration: 0.06s;
 }
 .btn:active:not(:disabled)::before { opacity: 0.45; }
 
 .btn:disabled { opacity: 0.5; cursor: not-allowed; }
 
-/* 着色玻璃主按钮：半透明深海军蓝 + 磨砂，边缘透光，像截图里高亮的彩色标签 */
+/* 着色玻璃主按钮：通透的烟熏深色玻璃（半透明深蓝灰 + 轻模糊 + 同款 sharp/reflect 高光） */
 .btn-primary {
   color: #fff;
-  background: linear-gradient(180deg, rgba(66, 96, 118, 0.80) 0%, rgba(38, 62, 80, 0.88) 100%);
+  background: linear-gradient(180deg, rgba(54, 82, 102, 0.62) 0%, rgba(30, 52, 70, 0.72) 100%);
+  -webkit-backdrop-filter: blur(2px) saturate(160%) var(--lg-bump, );
+  backdrop-filter: blur(2px) saturate(160%) var(--lg-bump, );
   box-shadow:
-    inset 0 0 0 1px rgba(255, 255, 255, 0.40),
-    inset 0 1.5px 0 rgba(255, 255, 255, 0.66),
-    inset 0 -1.5px 0 rgba(0, 0, 0, 0.14),
-    0 7px 22px rgba(40, 64, 82, 0.36),
-    0 1px 3px rgba(40, 64, 82, 0.24);
+    inset 1px 1px 0 0 rgba(255, 255, 255, 0.50),
+    inset -1px -1px 0 0 rgba(255, 255, 255, 0.38),
+    inset 2px 2px 6px 2px rgba(255, 255, 255, 0.18),
+    inset -2px -2px 4px -1px rgba(255, 255, 255, 0.12),
+    0 6px 20px rgba(34, 58, 78, 0.28),
+    0 1px 3px rgba(34, 58, 78, 0.18);
 }
 .btn-primary::before {
   background: linear-gradient(158deg,
-    rgba(255, 255, 255, 0.50) 0%,
-    rgba(255, 255, 255, 0.10) 34%,
-    transparent 54%);
+    rgba(255, 255, 255, 0.24) 0%,
+    rgba(255, 255, 255, 0.05) 30%,
+    transparent 48%);
 }
 .btn-primary:hover:not(:disabled) {
-  background: linear-gradient(180deg, rgba(78, 110, 132, 0.84) 0%, rgba(44, 70, 90, 0.90) 100%);
+  background: linear-gradient(180deg, rgba(64, 94, 116, 0.68) 0%, rgba(36, 60, 80, 0.78) 100%);
   box-shadow:
-    inset 0 0 0 1px rgba(255, 255, 255, 0.48),
-    inset 0 1.5px 0 rgba(255, 255, 255, 0.76),
-    inset 0 -1.5px 0 rgba(0, 0, 0, 0.14),
-    0 9px 26px rgba(40, 64, 82, 0.42),
-    0 1px 3px rgba(40, 64, 82, 0.26);
+    inset 1px 1px 0 0 rgba(255, 255, 255, 0.62),
+    inset -1px -1px 0 0 rgba(255, 255, 255, 0.46),
+    inset 2px 2px 6px 2px rgba(255, 255, 255, 0.22),
+    inset -2px -2px 4px -1px rgba(255, 255, 255, 0.16),
+    0 8px 24px rgba(34, 58, 78, 0.34),
+    0 1px 3px rgba(34, 58, 78, 0.20);
 }
 .btn-primary:active:not(:disabled) {
-  background: linear-gradient(180deg, rgba(28, 48, 64, 0.90) 0%, rgba(20, 38, 52, 0.92) 100%);
+  background: linear-gradient(180deg, rgba(26, 46, 62, 0.82) 0%, rgba(18, 36, 50, 0.86) 100%);
 }
 
 .btn-ghost { background: rgba(255, 255, 255, 0.44); }
@@ -613,18 +570,29 @@ select {
   line-height: 1;
   flex: 0 0 auto;
   color: var(--text);
-  background: rgba(255, 255, 255, calc(var(--glass-alpha, 0.55) + 0.16));
-  -webkit-backdrop-filter: blur(16px) saturate(180%);
-  backdrop-filter: blur(16px) saturate(180%);
+  background:
+    linear-gradient(180deg,
+      rgba(255, 255, 255, 0.36) 0%,
+      rgba(255, 255, 255, 0.12) 52%,
+      rgba(255, 255, 255, 0.18) 100%),
+    rgba(18, 20, 24, 0.06);
+  -webkit-backdrop-filter: blur(3px) saturate(150%);
+  backdrop-filter: blur(3px) saturate(150%);
   box-shadow:
-    inset 0 0 0 1px rgba(255, 255, 255, 0.95),
-    inset 0 1.5px 0 #FFFFFF,
-    inset 0 -1.5px 0 rgba(255, 255, 255, 0.7),
-    0 3px 10px rgba(16, 24, 40, 0.13),
-    0 1px 2px rgba(16, 24, 40, 0.08);
+    inset 1px 1px 0 0 rgba(255, 255, 255, 0.66),
+    inset -1px -1px 0 0 rgba(255, 255, 255, 0.60),
+    inset 2px 2px 6px 2px rgba(255, 255, 255, 0.22),
+    inset -2px -2px 4px -1px rgba(255, 255, 255, 0.18),
+    0 4px 12px rgba(16, 24, 40, 0.14),
+    0 1px 3px rgba(16, 24, 40, 0.08);
 }
 .btn-icon:hover:not(:disabled) {
-  background: rgba(255, 255, 255, 0.95);
+  background:
+    linear-gradient(180deg,
+      rgba(255, 255, 255, 0.52) 0%,
+      rgba(255, 255, 255, 0.22) 52%,
+      rgba(255, 255, 255, 0.28) 100%),
+    rgba(18, 20, 24, 0.06);
   transform: translateY(-1px);
 }
 .btn-icon:active:not(:disabled) { transform: scale(0.93); }
@@ -1064,12 +1032,13 @@ select {
   cursor: pointer;
   transition: background 0.12s;
 }
-.entry-item:hover { background: rgba(255, 255, 255, 0.55); }
+.entry-item:hover { background: rgba(255, 255, 255, 0.30); }
 .entry-item.active {
-  background: rgba(255, 255, 255, 0.95);
+  background: rgba(255, 255, 255, 0.62);
   box-shadow:
-    inset 0 0 0 1px rgba(255, 255, 255, 0.9),
-    0 1px 3px rgba(31, 41, 55, 0.07);
+    inset 1px 1px 0 rgba(255, 255, 255, 0.75),
+    inset -1px -1px 0 rgba(255, 255, 255, 0.55),
+    0 2px 8px rgba(31, 41, 55, 0.08);
 }
 
 .avatar {
@@ -1210,19 +1179,25 @@ select {
   font-family: inherit;
   font-size: 11.5px;
   color: var(--text-2);
-  background: rgba(255, 255, 255, 0.50);
+  background: linear-gradient(180deg,
+    rgba(255, 255, 255, 0.34) 0%,
+    rgba(255, 255, 255, 0.12) 52%,
+    rgba(255, 255, 255, 0.18) 100%);
   border: none;
   border-radius: 999px;
   cursor: pointer;
-  -webkit-backdrop-filter: blur(12px) saturate(170%) var(--lg-bump, );
-  backdrop-filter: blur(12px) saturate(170%) var(--lg-bump, );
+  -webkit-backdrop-filter: blur(2px) saturate(150%) var(--lg-bump, );
+  backdrop-filter: blur(2px) saturate(150%) var(--lg-bump, );
   box-shadow:
-    inset 0 0 0 1px rgba(255, 255, 255, 0.85),
-    inset 0 1px 0 rgba(255, 255, 255, 1),
-    0 1px 3px rgba(16, 24, 40, 0.09);
+    inset 1px 1px 0 0 rgba(255, 255, 255, 0.65),
+    inset -1px -1px 0 0 rgba(255, 255, 255, 0.58),
+    inset 2px 2px 5px 2px rgba(255, 255, 255, 0.18),
+    inset -2px -2px 4px -1px rgba(255, 255, 255, 0.16),
+    0 2px 8px rgba(16, 24, 40, 0.10),
+    0 1px 2px rgba(16, 24, 40, 0.06);
   transition: background 0.15s, transform 0.15s;
 }
-.mini-btn:hover { background: rgba(255, 255, 255, 0.92); color: var(--text); }
+.mini-btn:hover { background: rgba(255, 255, 255, 0.62); color: var(--text); }
 .mini-btn:active { transform: scale(0.94); }
 
 .detail-meta {
@@ -1535,15 +1510,17 @@ select {
   font-family: inherit;
   font-size: 13px;
   color: var(--text);
-  background: rgba(255, 255, 255, 0.72);
-  border: 1px solid rgba(255, 255, 255, 0.92);
+  background: rgba(255, 255, 255, 0.44);
+  border: 1px solid rgba(255, 255, 255, 0.82);
   border-radius: 14px;
   cursor: pointer;
-  -webkit-backdrop-filter: var(--lg-bump, );
-  backdrop-filter: var(--lg-bump, );
+  -webkit-backdrop-filter: blur(2px) saturate(160%) var(--lg-bump, );
+  backdrop-filter: blur(2px) saturate(160%) var(--lg-bump, );
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.95),
-    0 1px 3px rgba(20, 18, 15, 0.05);
+    inset 1px 1px 0 rgba(255, 255, 255, 0.72),
+    inset -1px -1px 0 rgba(255, 255, 255, 0.60),
+    inset 2px 2px 6px 2px rgba(255, 255, 255, 0.18),
+    0 2px 10px rgba(20, 18, 15, 0.06);
   transition:
     transform 0.16s cubic-bezier(0.22, 1, 0.36, 1),
     box-shadow 0.16s,
@@ -1551,9 +1528,11 @@ select {
 }
 .settings-card:hover {
   transform: translateY(-2px);
-  background: rgba(255, 255, 255, 0.88);
+  background: rgba(255, 255, 255, 0.58);
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.98),
+    inset 1px 1px 0 rgba(255, 255, 255, 0.82),
+    inset -1px -1px 0 rgba(255, 255, 255, 0.66),
+    inset 2px 2px 6px 2px rgba(255, 255, 255, 0.22),
     0 6px 18px rgba(20, 18, 15, 0.10);
 }
 .settings-card:active { transform: translateY(0) scale(0.985); }
@@ -2019,8 +1998,8 @@ select {
     box-shadow: 24px 0 70px rgba(18, 16, 13, 0.28);
   }
   .app-view.sidebar-open .sidebar { transform: translateX(0); }
-  /* 手机上抽屉面积小，底纹调厚一些保证分类文字清晰 */
-  .sidebar .glass-bg { background: rgba(250, 249, 246, 0.9); }
+  /* 手机上抽屉面积小，底纹保留一点白度保证分类文字清晰 */
+  .sidebar .glass-bg { background: rgba(250, 249, 246, 0.80); }
   .sidebar-scrim {
     display: block;
     position: fixed;
@@ -2119,12 +2098,12 @@ select {
     width: 100vw;
     max-width: 100vw;
     border-radius: 0;
-    /* 手机上抽屉铺满整屏，底纹调厚一些，避免透出背后的列表文字造成杂乱 */
+    /* 手机上抽屉铺满整屏，底纹保留适度白度，其余交给 blur 压住背后列表文字 */
     background:
-      linear-gradient(180deg, rgba(255, 255, 255, 0.74), rgba(255, 255, 255, 0.34) 64px),
+      linear-gradient(180deg, rgba(255, 255, 255, 0.56), rgba(255, 255, 255, 0.20) 64px),
       linear-gradient(180deg,
-        rgba(252, 251, 248, 0.93) 0%,
-        rgba(247, 245, 241, 0.93) 100%);
+        rgba(252, 251, 248, 0.80) 0%,
+        rgba(247, 245, 241, 0.80) 100%);
   }
   .drawer-grip { margin-top: calc(10px + env(safe-area-inset-top)); }
   .drawer-head { padding: 10px 16px 14px; }
@@ -2163,22 +2142,22 @@ select {
     inset: 0;
     border-radius: inherit;
     overflow: hidden;
+    /* 通透无色配方（参考实现同款）：极淡烟灰底 + 2px 级轻模糊，不掺任何彩色 */
     background:
       linear-gradient(180deg,
-        rgba(255, 255, 255, 0.56) 0%,
-        rgba(255, 255, 255, 0.30) 46%,
-        rgba(255, 255, 255, 0.40) 100%);
-    -webkit-backdrop-filter: blur(24px) saturate(190%) brightness(1.08);
-    backdrop-filter: blur(24px) saturate(190%) brightness(1.08);
+        rgba(255, 255, 255, 0.22) 0%,
+        rgba(255, 255, 255, 0.07) 42%,
+        rgba(255, 255, 255, 0.12) 100%),
+      rgba(18, 20, 24, 0.12);
+    -webkit-backdrop-filter: blur(3px) saturate(180%) brightness(1.06);
+    backdrop-filter: blur(3px) saturate(180%) brightness(1.06);
     box-shadow:
-      inset 0 0 0 1px rgba(255, 255, 255, 0.88),
-      inset 0 2px 1px rgba(255, 255, 255, 1),
-      inset 0 -2px 3px rgba(255, 255, 255, 0.48),
-      inset 0 0 24px -6px rgba(255, 255, 255, 0.62),
-      inset 2px 0 9px -5px rgba(120, 195, 255, 0.38),
-      inset -2px 0 9px -5px rgba(255, 150, 205, 0.32),
-      0 12px 26px rgba(18, 22, 30, 0.20),
-      0 2px 6px rgba(18, 22, 30, 0.10);
+      inset 1px 1px 0 0 rgba(255, 255, 255, 0.62),
+      inset -1px -1px 0 0 rgba(255, 255, 255, 0.58),
+      inset 2px 2px 6px 2px rgba(255, 255, 255, 0.22),
+      inset -2px -2px 4px -1px rgba(255, 255, 255, 0.18),
+      0 12px 26px rgba(18, 22, 30, 0.18),
+      0 2px 6px rgba(18, 22, 30, 0.08);
   }
   .tabbar-inner {
     position: relative;
@@ -2188,7 +2167,7 @@ select {
     height: 100%;
     padding: 5px;
   }
-  /* 选中滑块：一块独立的彩色玻璃药丸，带折射色散与高光 */
+  /* 选中滑块：一块无色透明的玻璃药丸（sharp/reflect 两层白色高光，不掺任何彩色） */
   .tab-pill {
     position: absolute;
     top: 5px;
@@ -2198,24 +2177,19 @@ select {
     border-radius: 999px;
     transform: translateX(calc(var(--tab-index, 0) * 100%));
     transition: transform 0.46s cubic-bezier(0.30, 1.26, 0.42, 1);
-    background:
-      radial-gradient(130% 150% at 18% 0%,
-        rgba(255, 255, 255, 0.96) 0%,
-        rgba(255, 255, 255, 0.52) 42%,
-        rgba(255, 255, 255, 0.26) 72%),
-      linear-gradient(135deg,
-        rgba(128, 186, 226, 0.52) 0%,
-        rgba(176, 160, 236, 0.34) 46%,
-        rgba(255, 182, 200, 0.42) 100%);
-    -webkit-backdrop-filter: blur(10px) saturate(200%);
-    backdrop-filter: blur(10px) saturate(200%);
+    background: linear-gradient(180deg,
+      rgba(255, 255, 255, 0.46) 0%,
+      rgba(255, 255, 255, 0.16) 48%,
+      rgba(255, 255, 255, 0.26) 100%);
+    -webkit-backdrop-filter: blur(2px) saturate(170%);
+    backdrop-filter: blur(2px) saturate(170%);
     box-shadow:
-      inset 0 0 0 1px rgba(255, 255, 255, 0.96),
-      inset 0 2px 1px rgba(255, 255, 255, 1),
-      inset 0 -2px 3px rgba(255, 255, 255, 0.45),
-      inset 0 0 18px -4px rgba(255, 255, 255, 0.85),
-      0 5px 14px rgba(34, 58, 80, 0.18),
-      0 1px 3px rgba(34, 58, 80, 0.12);
+      inset 1px 1px 0 0 rgba(255, 255, 255, 0.86),
+      inset -1px -1px 0 0 rgba(255, 255, 255, 0.72),
+      inset 2px 2px 6px 2px rgba(255, 255, 255, 0.28),
+      inset -2px -2px 4px -1px rgba(255, 255, 255, 0.24),
+      0 4px 12px rgba(18, 24, 34, 0.14),
+      0 1px 3px rgba(18, 24, 34, 0.08);
     will-change: transform;
   }
   .tab-item {
