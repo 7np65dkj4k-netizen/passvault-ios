@@ -2061,29 +2061,156 @@ function mountDroplets() {
   }
 }
 
-/* ============================== 底部导航栏：液态高光跟随手指 ============================== */
+/* ============================== 底部导航栏：液态高光 + 手指拖动选中 ============================== */
 
+/**
+ * iOS 26 原生风格的状态栏交互：
+ *   - 手指按在状态栏上左右拖动：高亮气泡跟手走，随速度被拉长/压扁（果冻形变）
+ *   - 经过哪个标签，哪个标签的图标/文字就放大加粗（实时预览）
+ *   - 松手后气泡用弹簧曲线弹到最近的标签位置，并切换页面
+ *   - 玻璃上的高光始终跟随手指位置（--tx/--ty）
+ *   - 轻点仍然走普通 click（不拖动时不影响原有逻辑）
+ */
 function mountTabbarGlow() {
   const bar = $('tabbar');
   const bg = $('tabbar-bg');
-  if (!bar || !bg) return;
-  const move = (e) => {
+  const inner = $('tabbar-inner');
+  const pill = $('tab-pill');
+  if (!bar || !bg || !inner || !pill) return;
+
+  const items = Array.from(bar.querySelectorAll('.tab-item'));
+  const mq = window.matchMedia('(max-width: 640px)');
+  const PAD = 5; // .tabbar-inner 的内边距，和 CSS 保持一致
+
+  let drag = null;
+  let suppressClick = false;
+
+  const setGlow = (clientX, clientY, on) => {
     const rect = bar.getBoundingClientRect();
-    const x = Math.min(rect.width, Math.max(0, e.clientX - rect.left));
-    const y = Math.min(rect.height, Math.max(0, e.clientY - rect.top));
+    const x = Math.min(rect.width, Math.max(0, clientX - rect.left));
+    const y = Math.min(rect.height, Math.max(0, clientY - rect.top));
     bg.style.setProperty('--tx', `${x}px`);
     bg.style.setProperty('--ty', `${y}px`);
+    bg.style.setProperty('--tglow', on ? '1' : '0');
   };
-  const down = (e) => {
-    move(e);
-    bg.style.setProperty('--tglow', '1');
+
+  const geometry = () => {
+    const rect = inner.getBoundingClientRect();
+    const trackLeft = rect.left + PAD;
+    const trackWidth = Math.max(1, rect.width - PAD * 2);
+    return { trackLeft, trackWidth, pillW: trackWidth / Math.max(1, items.length) };
   };
-  const up = () => bg.style.setProperty('--tglow', '0');
-  bar.addEventListener('pointerdown', down);
-  bar.addEventListener('pointermove', (e) => { if (e.buttons || e.pointerType === 'touch') move(e); });
-  bar.addEventListener('pointerup', up);
-  bar.addEventListener('pointercancel', up);
-  bar.addEventListener('pointerleave', up);
+
+  const indexAt = (clientX) => {
+    const { trackLeft, trackWidth } = geometry();
+    const i = Math.floor(((clientX - trackLeft) / trackWidth) * items.length);
+    return Math.min(items.length - 1, Math.max(0, i));
+  };
+
+  const previewActive = (idx) => {
+    items.forEach((btn, i) => btn.classList.toggle('active', i === idx));
+  };
+
+  // 和三个标签原本的 click 行为保持一致
+  const selectTab = (name) => {
+    if (name === 'list') {
+      closeSettings();
+      closeMailDrawer();
+      closeSidebar();
+      setActiveTab('list');
+    } else if (name === 'mail') {
+      closeSidebar();
+      openMailDrawer();
+    } else if (name === 'settings') {
+      closeSidebar();
+      openSettings();
+    }
+  };
+
+  bar.addEventListener('pointerdown', (e) => {
+    if (!mq.matches) return;
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    drag = {
+      id: e.pointerId,
+      startX: e.clientX,
+      startY: e.clientY,
+      moved: false,
+      hover: Number(inner.style.getPropertyValue('--tab-index') || 0),
+      lastX: e.clientX,
+      lastT: performance.now(),
+    };
+    // 注意：这里不能立刻 setPointerCapture —— 会把随后的 click 重定向到状态栏本身，
+    // 导致标签按钮自己的 click 收不到（轻点失效）。等真正开始拖动再捕获。
+    setGlow(e.clientX, e.clientY, true);
+  });
+
+  bar.addEventListener('pointermove', (e) => {
+    if (!drag || drag.id !== e.pointerId) return;
+    const dx = e.clientX - drag.startX;
+    const dy = e.clientY - drag.startY;
+    if (!drag.moved) {
+      // 超过 7px 才算拖动，避免轻点被误判
+      if (Math.hypot(dx, dy) < 7) return;
+      drag.moved = true;
+      bar.classList.add('dragging');
+      try { bar.setPointerCapture(e.pointerId); } catch {}
+    }
+    e.preventDefault();
+    const { trackLeft, trackWidth, pillW } = geometry();
+    const raw = e.clientX - trackLeft - pillW / 2;
+    const x = Math.min(trackWidth - pillW, Math.max(0, raw));
+    pill.style.translate = `${x}px 0px`;
+
+    // 速度 → 气泡沿拖动方向被拉长（果冻/水滴形变）
+    const now = performance.now();
+    const dt = Math.max(0.008, (now - drag.lastT) / 1000);
+    const v = (e.clientX - drag.lastX) / dt;
+    drag.lastX = e.clientX;
+    drag.lastT = now;
+    const stretch = Math.min(0.12, Math.abs(v) / 4200);
+    pill.style.scale = `${1 + stretch} ${1 - stretch * 0.55}`;
+
+    const idx = indexAt(e.clientX);
+    if (idx !== drag.hover) {
+      drag.hover = idx;
+      previewActive(idx);
+    }
+    setGlow(e.clientX, e.clientY, true);
+  });
+
+  const endDrag = (e) => {
+    if (!drag || drag.id !== e.pointerId) return;
+    const d = drag;
+    drag = null;
+    if (d.moved) {
+      try { bar.releasePointerCapture(e.pointerId); } catch {}
+    }
+    bg.style.setProperty('--tglow', '0');
+    if (!d.moved) return; // 轻点：交给标签自己的 click 处理
+
+    // 拖动结束后浏览器还会补发一次 click，屏蔽掉避免二次切换
+    suppressClick = true;
+    setTimeout(() => { suppressClick = false; }, 80);
+
+    bar.classList.remove('dragging'); // 恢复弹簧过渡
+    pill.style.scale = '';
+    const idx = Math.min(items.length - 1, Math.max(0, d.hover));
+    selectTab(TABS[idx]); // 设置 --tab-index / 选中态 / 打开对应页面（此时 inline translate 仍锁住当前位置）
+    void pill.offsetWidth; // 让过渡从「当前手指位置」开始
+    pill.style.translate = ''; // 交给 CSS 变量，弹簧滑到目标标签
+  };
+
+  bar.addEventListener('pointerup', endDrag);
+  bar.addEventListener('pointercancel', endDrag);
+  bar.addEventListener('pointerleave', () => {
+    if (!drag) bg.style.setProperty('--tglow', '0');
+  });
+  // 捕获阶段拦截拖动后的合成 click
+  bar.addEventListener('click', (e) => {
+    if (!suppressClick) return;
+    e.preventDefault();
+    e.stopPropagation();
+  }, true);
 }
 
 /* ============================== 可拖动液态玻璃水滴 ============================== */
