@@ -2181,27 +2181,58 @@ html.kb-open .lock-inner { padding-top: 22px; padding-bottom: 20px; }
     opacity: 0;
     pointer-events: none;
   }
+  /* 官方液态玻璃（Liquid Glass）胶囊：
+     - 实时模糊背后滚动内容：blur 24px + saturate 190%（通透不发灰）
+     - 底色：极低不透明度白色 13%~20%（绝不做成不透明纯色）
+     - 边缘：1px 高光描边 + 内侧折射高光 + 柔和外投影 */
   .tabbar-bg {
     position: absolute;
     inset: 0;
     border-radius: inherit;
     overflow: hidden;
-    /* 通透无色配方（参考实现同款）：极淡烟灰底 + 2px 级轻模糊，不掺任何彩色 */
-    background:
-      linear-gradient(180deg,
-        rgba(255, 255, 255, 0.22) 0%,
-        rgba(255, 255, 255, 0.07) 42%,
-        rgba(255, 255, 255, 0.12) 100%),
-      rgba(18, 20, 24, 0.12);
-    -webkit-backdrop-filter: blur(3px) saturate(110%) brightness(1.06);
-    backdrop-filter: blur(3px) saturate(110%) brightness(1.06);
+    background: linear-gradient(180deg,
+      rgba(255, 255, 255, 0.20) 0%,   /* 顶部 20% 白 */
+      rgba(255, 255, 255, 0.13) 46%,  /* 中部 13% 白 */
+      rgba(255, 255, 255, 0.16) 100%);/* 底部 16% 白 */
+    -webkit-backdrop-filter: blur(24px) saturate(190%) brightness(1.05);
+    backdrop-filter: blur(24px) saturate(190%) brightness(1.05);
     box-shadow:
-      inset 1px 1px 0 0 rgba(255, 255, 255, 0.62),
-      inset -1px -1px 0 0 rgba(255, 255, 255, 0.58),
-      inset 2px 2px 6px 2px rgba(255, 255, 255, 0.22),
-      inset -2px -2px 4px -1px rgba(255, 255, 255, 0.18),
-      0 12px 26px rgba(18, 22, 30, 0.18),
-      0 2px 6px rgba(18, 22, 30, 0.08);
+      inset 0 0 0 1px rgba(255, 255, 255, 0.62),        /* 1px 高光描边 */
+      inset 0 1.5px 0 0 rgba(255, 255, 255, 0.88),      /* 顶部折射高光 */
+      inset 0 -1px 0 0 rgba(255, 255, 255, 0.36),       /* 底部反光 */
+      inset 2px 2px 9px 2px rgba(255, 255, 255, 0.30),  /* 内侧左上折射 */
+      inset -2px -2px 7px -1px rgba(255, 255, 255, 0.24),
+      0 14px 34px rgba(0, 0, 0, 0.16),                  /* 柔和外投影 */
+      0 4px 10px rgba(0, 0, 0, 0.08);
+  }
+  /* 胶囊边缘 3px 折射环：更高饱和/亮度采样，模拟玻璃边缘的弯折 */
+  .tabbar-bg::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    padding: 3px;
+    pointer-events: none;
+    -webkit-backdrop-filter: saturate(165%) brightness(1.16) contrast(1.05);
+    backdrop-filter: saturate(165%) brightness(1.16) contrast(1.05);
+    -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+    -webkit-mask-composite: xor;
+    mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+    mask-composite: exclude;
+  }
+  /* 跟随手指的液态高光（JS 写入 --tx/--ty，按下时 --tglow=1） */
+  .tabbar-bg::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    pointer-events: none;
+    opacity: var(--tglow, 0);
+    transition: opacity 0.28s ease;
+    background: radial-gradient(110px circle at var(--tx, 50%) var(--ty, 50%),
+      rgba(255, 255, 255, 0.42) 0%,
+      rgba(255, 255, 255, 0.14) 45%,
+      transparent 72%);
   }
   .tabbar-inner {
     position: relative;
@@ -2211,7 +2242,10 @@ html.kb-open .lock-inner { padding-top: 22px; padding-bottom: 20px; }
     height: 100%;
     padding: 5px;
   }
-  /* 选中滑块：一块无色透明的玻璃药丸（sharp/reflect 两层白色高光，不掺任何彩色） */
+  /* 选中项独立液态高亮块/气泡：
+     - 轻微模糊（blur 6px）+ 高光边缘 + 投影，不是简单换文字颜色
+     - 位置用 translate 属性，切换时 560ms 弹簧曲线（cubic-bezier(0.34,1.56,0.64,1)）滑过去
+     - scale 独立出来做果冻形变（.jelly 动画：拉长→压扁→回弹） */
   .tab-pill {
     position: absolute;
     top: 5px;
@@ -2219,22 +2253,35 @@ html.kb-open .lock-inner { padding-top: 22px; padding-bottom: 20px; }
     left: 5px;
     width: calc((100% - 10px) / 3);
     border-radius: 999px;
-    transform: translateX(calc(var(--tab-index, 0) * 100%));
-    transition: transform 0.52s cubic-bezier(0.34, 1.7, 0.42, 1);
+    translate: calc(var(--tab-index, 0) * 100%) 0;
+    scale: 1 1;
+    transition:
+      translate 0.56s cubic-bezier(0.34, 1.56, 0.64, 1),
+      scale 0.4s cubic-bezier(0.34, 1.56, 0.64, 1);
     background: linear-gradient(180deg,
-      rgba(255, 255, 255, 0.46) 0%,
-      rgba(255, 255, 255, 0.16) 48%,
-      rgba(255, 255, 255, 0.26) 100%);
-    -webkit-backdrop-filter: blur(2px) saturate(110%);
-    backdrop-filter: blur(2px) saturate(110%);
+      rgba(255, 255, 255, 0.52) 0%,
+      rgba(255, 255, 255, 0.22) 48%,
+      rgba(255, 255, 255, 0.32) 100%);
+    -webkit-backdrop-filter: blur(6px) saturate(140%) brightness(1.06);
+    backdrop-filter: blur(6px) saturate(140%) brightness(1.06);
     box-shadow:
-      inset 1px 1px 0 0 rgba(255, 255, 255, 0.86),
-      inset -1px -1px 0 0 rgba(255, 255, 255, 0.72),
-      inset 2px 2px 6px 2px rgba(255, 255, 255, 0.28),
-      inset -2px -2px 4px -1px rgba(255, 255, 255, 0.24),
-      0 4px 12px rgba(18, 24, 34, 0.14),
-      0 1px 3px rgba(18, 24, 34, 0.08);
-    will-change: transform;
+      inset 0 0 0 1px rgba(255, 255, 255, 0.72),
+      inset 0 1.5px 0 0 rgba(255, 255, 255, 0.95),
+      inset 0 -1.5px 0 0 rgba(255, 255, 255, 0.42),
+      inset 2px 2px 7px 2px rgba(255, 255, 255, 0.34),
+      0 5px 14px rgba(0, 0, 0, 0.14),
+      0 1px 3px rgba(0, 0, 0, 0.10);
+    will-change: translate, scale;
+  }
+  /* 切换时的果冻形变：先沿滑动方向拉长、再轻微压扁、最后回弹到 1 */
+  @keyframes pill-jelly {
+    0%   { scale: 0.94 1.04; }
+    32%  { scale: 1.07 0.93; }
+    62%  { scale: 0.98 1.03; }
+    100% { scale: 1 1; }
+  }
+  .tab-pill.jelly {
+    animation: pill-jelly 0.56s cubic-bezier(0.34, 1.56, 0.64, 1);
   }
   .tab-item {
     position: relative;
@@ -2250,21 +2297,43 @@ html.kb-open .lock-inner { padding-top: 22px; padding-bottom: 20px; }
     background: none;
     border: none;
     border-radius: 999px;
-    color: rgba(28, 26, 23, 0.52);
+    color: rgba(28, 28, 28, 0.58);   /* 未选中：中性深灰，带一点白晕保证任何背景都清晰 */
     font-family: inherit;
     font-size: 10.5px;
     font-weight: 600;
     letter-spacing: 0.2px;
     cursor: pointer;
-    transition: color 0.22s ease, transform 0.18s ease;
+    text-shadow: 0 0 6px rgba(255, 255, 255, 0.55);
+    /* 松手回弹：带过冲的弹簧（按压时再切到 80ms 快速压缩） */
+    transition:
+      transform 0.5s cubic-bezier(0.34, 1.56, 0.64, 1),
+      color 0.22s ease;
   }
   .tab-item > * { position: relative; z-index: 1; }
   .tab-item > .lg-spec { position: absolute; z-index: 0; }
-  .tab-item svg { width: 22px; height: 22px; display: block; }
-  .tab-item.active { color: #1C1C1C; }
-  .tab-item.active svg { filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.22)); }
-  .tab-item:active { transform: scale(0.84); transition-duration: 0.07s; }
-  .tab-label { line-height: 1; }
+  .tab-item svg {
+    width: 22px;
+    height: 22px;
+    display: block;
+    transform-origin: 50% 55%;
+    transition:
+      transform 0.5s cubic-bezier(0.34, 1.56, 0.64, 1),
+      filter 0.22s ease;
+  }
+  /* 选中：图标放大 1.10、文字放大 1.08 并上浮 1px，字重加粗 */
+  .tab-item.active { color: #141414; font-weight: 700; }
+  .tab-item.active svg {
+    transform: translateY(-1px) scale(1.10);
+    filter: drop-shadow(0 2px 3px rgba(0, 0, 0, 0.24));
+  }
+  .tab-label {
+    line-height: 1;
+    transform-origin: 50% 50%;
+    transition: transform 0.5s cubic-bezier(0.34, 1.56, 0.64, 1);
+  }
+  .tab-item.active .tab-label { transform: translateY(-0.5px) scale(1.08); }
+  /* 按压：整体弹性缩到 0.93，松手由上面的弹簧曲线过冲回弹 */
+  .tab-item:active { transform: scale(0.93); transition-duration: 0.08s; }
 
   /* ---------- 可拖动液态玻璃水滴（iOS 26 风：按住拖动 / 松手弹性吸附边缘） ---------- */
   .glass-orb {
@@ -2349,6 +2418,68 @@ html.kb-open .lock-inner { padding-top: 22px; padding-bottom: 20px; }
 
   .toast-stack { bottom: calc(96px + env(safe-area-inset-bottom)); }
   .modal { padding: 16px; }
+}
+
+/* ============ 兼容降级：不支持 backdrop-filter 的设备 ============
+   自动退化为「半透明纯色 + 阴影」，保证文字清晰、不崩溃 */
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .tabbar-bg {
+    background: linear-gradient(180deg, rgba(252, 252, 252, 0.88), rgba(246, 246, 246, 0.84));
+    box-shadow:
+      inset 0 0 0 1px rgba(255, 255, 255, 0.9),
+      0 14px 34px rgba(0, 0, 0, 0.16),
+      0 4px 10px rgba(0, 0, 0, 0.08);
+  }
+  .tabbar-bg::before { display: none; }
+  .tab-pill {
+    background: linear-gradient(180deg, rgba(255, 255, 255, 0.96), rgba(238, 238, 238, 0.92));
+    box-shadow:
+      inset 0 0 0 1px rgba(255, 255, 255, 0.95),
+      0 5px 14px rgba(0, 0, 0, 0.14);
+  }
+  .glass-orb {
+    background: linear-gradient(180deg, rgba(252, 252, 252, 0.92), rgba(240, 240, 240, 0.88));
+  }
+  .glass-orb::before { display: none; }
+}
+
+/* ============ 深色壁纸适配：自动切白字 + 深色玻璃底，保证可读 ============ */
+html.dark-wallpaper .tabbar-bg {
+  background: linear-gradient(180deg, rgba(44, 44, 44, 0.34) 0%, rgba(24, 24, 24, 0.26) 46%, rgba(36, 36, 36, 0.30) 100%);
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 255, 255, 0.22),
+    inset 0 1.5px 0 0 rgba(255, 255, 255, 0.30),
+    inset 2px 2px 9px 2px rgba(255, 255, 255, 0.10),
+    0 14px 34px rgba(0, 0, 0, 0.34),
+    0 4px 10px rgba(0, 0, 0, 0.20);
+}
+html.dark-wallpaper .tabbar-bg::after {
+  background: radial-gradient(110px circle at var(--tx, 50%) var(--ty, 50%),
+    rgba(255, 255, 255, 0.22) 0%, rgba(255, 255, 255, 0.06) 45%, transparent 72%);
+}
+html.dark-wallpaper .tab-pill {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.26) 0%, rgba(255, 255, 255, 0.12) 48%, rgba(255, 255, 255, 0.18) 100%);
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 255, 255, 0.34),
+    inset 0 1.5px 0 0 rgba(255, 255, 255, 0.46),
+    inset 2px 2px 7px 2px rgba(255, 255, 255, 0.14),
+    0 5px 14px rgba(0, 0, 0, 0.30);
+}
+html.dark-wallpaper .tab-item { color: rgba(255, 255, 255, 0.64); text-shadow: 0 0 6px rgba(0, 0, 0, 0.45); }
+html.dark-wallpaper .tab-item.active { color: #FFFFFF; }
+html.dark-wallpaper .tab-item.active svg { filter: drop-shadow(0 2px 3px rgba(0, 0, 0, 0.45)); }
+html.dark-wallpaper .glass-orb {
+  background:
+    radial-gradient(120% 120% at 32% 20%, rgba(255, 255, 255, 0.26) 0%, rgba(255, 255, 255, 0.08) 48%, rgba(255, 255, 255, 0.12) 100%),
+    rgba(20, 20, 20, 0.20);
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 255, 255, 0.32),
+    inset 2px 2px 8px 2px rgba(255, 255, 255, 0.12),
+    0 10px 24px rgba(0, 0, 0, 0.34);
+}
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  html.dark-wallpaper .tabbar-bg { background: linear-gradient(180deg, rgba(36, 36, 36, 0.92), rgba(22, 22, 22, 0.90)); }
+  html.dark-wallpaper .tab-pill { background: rgba(255, 255, 255, 0.20); }
 }
 
 /* ============================ 动效 ============================ */

@@ -269,7 +269,8 @@
 
     <!-- 底部液态玻璃导航栏（仅 iPhone 显示，Apple Music 风格悬浮胶囊） -->
     <nav class="tabbar" id="tabbar" aria-label="主导航">
-      <div class="tabbar-bg" data-glass data-radius="33" data-band="16" data-scale="32" data-blur="3"></div>
+      <!-- 官方液态玻璃胶囊：模糊/底色/高光全部由 CSS 控制（blur 24px + saturate 190% + 白色 13%~20%） -->
+      <div class="tabbar-bg" id="tabbar-bg" aria-hidden="true"></div>
       <div class="tabbar-inner" id="tabbar-inner">
         <span class="tab-pill" id="tab-pill" aria-hidden="true"></span>
         <button type="button" class="tab-item active" id="tab-list" data-tab="list">

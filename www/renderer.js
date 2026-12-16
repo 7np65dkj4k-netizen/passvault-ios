@@ -747,10 +747,18 @@ function setActiveTab(name) {
   const inner = $('tabbar-inner');
   if (!inner) return;
   const idx = Math.max(0, TABS.indexOf(name));
+  const prev = Number(inner.style.getPropertyValue('--tab-index') || 0);
   inner.style.setProperty('--tab-index', String(idx));
   document.querySelectorAll('.tab-item').forEach((btn) => {
     btn.classList.toggle('active', btn.dataset.tab === name);
   });
+  // 切换时给高亮气泡加一次果冻形变（拉长→压扁→回弹），重新触发动画
+  const pill = $('tab-pill');
+  if (pill && idx !== prev) {
+    pill.classList.remove('jelly');
+    void pill.offsetWidth;
+    pill.classList.add('jelly');
+  }
 }
 
 function showEmptyState() {
@@ -1366,6 +1374,30 @@ function updateWallpaperFit(img) {
   wrap.style.setProperty('--fit-bg', `url("${img.src}")`);
 }
 
+/** 采样壁纸平均亮度：暗图时给 html 加 dark-wallpaper，导航栏自动切白字 + 深色玻璃 */
+function detectWallpaperDark(media) {
+  try {
+    if (!media || !media.videoWidth && !media.naturalWidth) return;
+    const w = media.videoWidth || media.naturalWidth;
+    const h = media.videoHeight || media.naturalHeight;
+    if (!w || !h) return;
+    const cv = document.createElement('canvas');
+    cv.width = 24;
+    cv.height = 24;
+    const ctx = cv.getContext('2d', { willReadFrequently: true });
+    ctx.drawImage(media, 0, 0, 24, 24);
+    const data = ctx.getImageData(0, 0, 24, 24).data;
+    let sum = 0;
+    for (let i = 0; i < data.length; i += 4) {
+      sum += 0.2126 * data[i] + 0.7152 * data[i + 1] + 0.0722 * data[i + 2];
+    }
+    const lum = sum / (data.length / 4) / 255;
+    document.documentElement.classList.toggle('dark-wallpaper', lum < 0.46);
+  } catch {
+    document.documentElement.classList.remove('dark-wallpaper');
+  }
+}
+
 function applyWallpaper(config) {
   const img = $('wallpaper-img');
   const video = $('wallpaper-video');
@@ -1381,6 +1413,10 @@ function applyWallpaper(config) {
     '--wallpaper-scrim',
     active ? '0.20' : '0'
   );
+
+  if (kind !== 'image' && kind !== 'video') {
+    document.documentElement.classList.remove('dark-wallpaper');
+  }
 
   if (kind === 'image') {
     hide(video);
@@ -1402,9 +1438,15 @@ function applyWallpaper(config) {
         img.dataset.nw = String(w);
         img.dataset.nh = String(h);
         updateWallpaperFit(img);
+        detectWallpaperDark(img);
       },
       { once: true }
     );
+    // 图片已在缓存时 load 不会再次触发，这里直接检测一次
+    if (img.complete && img.naturalWidth) {
+      updateWallpaperFit(img);
+      detectWallpaperDark(img);
+    }
 
     img.src = config?.url || `${WALLPAPER_MEDIA_URL}?t=${Date.now()}`;
     show(img);
@@ -1415,6 +1457,7 @@ function applyWallpaper(config) {
     updateWallpaperFit(img);
     video.src = config?.url || `${WALLPAPER_MEDIA_URL}?t=${Date.now()}`;
     show(video);
+    video.addEventListener('loadeddata', () => detectWallpaperDark(video), { once: true });
     video.play().catch(() => {
       /* 自动播放被拦时静默，用户点一下界面即可恢复 */
     });
@@ -2014,6 +2057,31 @@ function mountDroplets() {
   }
 }
 
+/* ============================== 底部导航栏：液态高光跟随手指 ============================== */
+
+function mountTabbarGlow() {
+  const bar = $('tabbar');
+  const bg = $('tabbar-bg');
+  if (!bar || !bg) return;
+  const move = (e) => {
+    const rect = bar.getBoundingClientRect();
+    const x = Math.min(rect.width, Math.max(0, e.clientX - rect.left));
+    const y = Math.min(rect.height, Math.max(0, e.clientY - rect.top));
+    bg.style.setProperty('--tx', `${x}px`);
+    bg.style.setProperty('--ty', `${y}px`);
+  };
+  const down = (e) => {
+    move(e);
+    bg.style.setProperty('--tglow', '1');
+  };
+  const up = () => bg.style.setProperty('--tglow', '0');
+  bar.addEventListener('pointerdown', down);
+  bar.addEventListener('pointermove', (e) => { if (e.buttons || e.pointerType === 'touch') move(e); });
+  bar.addEventListener('pointerup', up);
+  bar.addEventListener('pointercancel', up);
+  bar.addEventListener('pointerleave', up);
+}
+
 /* ============================== 可拖动液态玻璃水滴 ============================== */
 
 /**
@@ -2302,6 +2370,7 @@ function mountKeyboardAvoidance() {
   mountDroplets();
   mountGlassOrb();
   mountKeyboardAvoidance();
+  mountTabbarGlow();
   await restoreWallpaper();
   try {
     await initLockView();
