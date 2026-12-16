@@ -282,9 +282,9 @@
     const size = options.bumpSize ?? 96;
     const maxScale = options.scale ?? 18;
 
-    // 只有 Chromium 能渲染 backdrop 里的位移滤镜；其他内核保留跟手高光即可。
-    // 注意：不能给 --lg-bump 注入 url()，否则会把按钮自己的 backdrop-filter 声明弄失效。
-    const canBump = SUPPORTS_SVG_BACKDROP;
+    // 性能：不再给每个按钮单独创建 SVG 位移滤镜（iPhone 的 WebKit 本就不支持，
+    // 桌面端几十个 backdrop url() 滤镜也会拖慢合成）。按压手感改由 CSS 弹性回弹 + 跟手高光承担。
+    const canBump = false;
     let id = '';
     let feImage = null;
     let feDisp = null;

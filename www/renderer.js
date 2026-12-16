@@ -487,6 +487,9 @@ function showLockView(reason) {
   $('master-password').value = '';
   $('master-confirm').value = '';
   hide($('lock-error'));
+  document.documentElement.classList.remove('kb-open');
+  $('lock-view').style.setProperty('--kb-lift', '0px');
+  $('lock-view').style.setProperty('--kb-scale', '1');
   setTimeout(() => $('master-password').focus(), 50);
 }
 
@@ -506,6 +509,9 @@ async function enterApp() {
 
   applyGlassAlpha(state.settings.glassAlpha);
 
+  document.documentElement.classList.remove('kb-open');
+  $('lock-view').style.setProperty('--kb-lift', '0px');
+  $('lock-view').style.setProperty('--kb-scale', '1');
   hide($('lock-view'));
   show($('app-view'));
 
@@ -2007,6 +2013,285 @@ function mountDroplets() {
   }
 }
 
+/* ============================== 可拖动液态玻璃水滴 ============================== */
+
+/**
+ * 悬浮的液态玻璃「＋」水滴：
+ *   - 按住可随意拖动，拖动时按速度被拉长（水滴形变）
+ *   - 松手按惯性甩向最近的屏幕边缘，用欠阻尼弹簧吸附（带一点回弹）
+ *   - 轻点 = 新建记录
+ */
+function mountGlassOrb() {
+  const orb = $('glass-orb');
+  if (!orb) return;
+  const mq = window.matchMedia('(max-width: 640px)');
+  const SIZE = 62;
+  const MARGIN = 14;
+  const TOP = 62;
+  const BOTTOM_GAP = 96;
+
+  let x = 0, y = 0, vx = 0, vy = 0;
+  let raf = 0, springOn = false, targetX = 0, targetY = 0, lastT = 0;
+  let drag = null;
+  let suppressClick = false;
+
+  const clampPos = (px, py) => {
+    const w = window.innerWidth;
+    const h = window.innerHeight;
+    const minX = MARGIN;
+    const maxX = Math.max(MARGIN, w - SIZE - MARGIN);
+    const minY = TOP;
+    const maxY = Math.max(TOP, h - BOTTOM_GAP - SIZE);
+    return {
+      x: Math.min(maxX, Math.max(minX, px)),
+      y: Math.min(maxY, Math.max(minY, py)),
+    };
+  };
+  const paint = () => { orb.style.translate = `${x}px ${y}px`; };
+  const stopSpring = () => { if (raf) { cancelAnimationFrame(raf); raf = 0; } springOn = false; };
+
+  const springStep = (t) => {
+    if (!springOn) return;
+    const dt = Math.min(0.032, (t - lastT) / 1000 || 0.016);
+    lastT = t;
+    // 欠阻尼弹簧：吸附边缘时带一点回弹（QQ 弹）
+    const k = 190, c = 15;
+    vx += ((targetX - x) * k - vx * c) * dt;
+    vy += ((targetY - y) * k - vy * c) * dt;
+    x += vx * dt;
+    y += vy * dt;
+    paint();
+    if (Math.abs(targetX - x) < 0.3 && Math.abs(targetY - y) < 0.3 &&
+        Math.abs(vx) < 2 && Math.abs(vy) < 2) {
+      x = targetX; y = targetY; vx = 0; vy = 0;
+      paint();
+      springOn = false;
+      raf = 0;
+      return;
+    }
+    raf = requestAnimationFrame(springStep);
+  };
+
+  const snapToEdge = (px, py, velX) => {
+    const w = window.innerWidth;
+    const minX = MARGIN;
+    const maxX = Math.max(MARGIN, w - SIZE - MARGIN);
+    // 带一点惯性：甩得越快，越倾向甩向的那一侧
+    const bias = Math.max(-160, Math.min(160, velX * 0.18));
+    const curX = px + bias;
+    const goLeft = (curX - minX) < (maxX - curX);
+    targetX = goLeft ? minX : maxX;
+    targetY = clampPos(targetX, py).y;
+    springOn = true;
+    lastT = performance.now();
+    if (!raf) raf = requestAnimationFrame(springStep);
+  };
+
+  const onDown = (e) => {
+    if (!mq.matches) return;
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    stopSpring();
+    drag = {
+      id: e.pointerId,
+      startX: e.clientX,
+      startY: e.clientY,
+      orbX: x,
+      orbY: y,
+      lastX: e.clientX,
+      lastY: e.clientY,
+      lastT: performance.now(),
+      moved: false,
+      velX: 0,
+      velY: 0,
+    };
+    try { orb.setPointerCapture(e.pointerId); } catch {}
+    orb.classList.add('pressing');
+  };
+
+  const onMove = (e) => {
+    const rect = orb.getBoundingClientRect();
+    orb.style.setProperty('--mx', `${e.clientX - rect.left}px`);
+    orb.style.setProperty('--my', `${e.clientY - rect.top}px`);
+    if (!drag || drag.id !== e.pointerId) return;
+    const dx = e.clientX - drag.startX;
+    const dy = e.clientY - drag.startY;
+    if (!drag.moved && Math.hypot(dx, dy) > 6) drag.moved = true;
+    if (!drag.moved) return;
+    e.preventDefault();
+    const now = performance.now();
+    const dt = Math.max(0.008, (now - drag.lastT) / 1000);
+    drag.velX = (e.clientX - drag.lastX) / dt;
+    drag.velY = (e.clientY - drag.lastY) / dt;
+    drag.lastX = e.clientX;
+    drag.lastY = e.clientY;
+    drag.lastT = now;
+    const p = clampPos(drag.orbX + dx, drag.orbY + dy);
+    x = p.x;
+    y = p.y;
+    paint();
+    // 拖动时顺着速度方向被拉长一点，像水滴被拖着走
+    const speed = Math.hypot(drag.velX, drag.velY);
+    const stretch = Math.min(0.10, speed / 6000);
+    orb.style.scale = `${1 + stretch} ${1 - stretch * 0.8}`;
+  };
+
+  const onUp = (e) => {
+    if (!drag || drag.id !== e.pointerId) return;
+    const d = drag;
+    drag = null;
+    try { orb.releasePointerCapture(e.pointerId); } catch {}
+    orb.classList.remove('pressing');
+    orb.style.scale = '';
+    if (!d.moved) return; // 轻点：交给 click 新建
+    suppressClick = true;
+    snapToEdge(x, y, d.velX);
+  };
+
+  orb.addEventListener('pointerdown', onDown);
+  orb.addEventListener('pointermove', onMove);
+  orb.addEventListener('pointerup', onUp);
+  orb.addEventListener('pointercancel', onUp);
+  orb.addEventListener('click', () => {
+    if (suppressClick) { suppressClick = false; return; }
+    if ($('app-view').classList.contains('hidden')) return;
+    if (state.view === 'edit') return;
+    openEditor(null);
+  });
+
+  const place = () => {
+    if (!mq.matches) return;
+    const w = window.innerWidth;
+    const h = window.innerHeight;
+    if (!orb._placed) {
+      orb._placed = true;
+      x = w - SIZE - MARGIN;
+      y = h - BOTTOM_GAP - SIZE - 74;
+    }
+    const p = clampPos(x, y);
+    x = p.x;
+    y = p.y;
+    paint();
+  };
+  place();
+  window.addEventListener('resize', () => { stopSpring(); place(); });
+  if (mq.addEventListener) {
+    mq.addEventListener('change', () => { stopSpring(); place(); });
+  }
+}
+
+/* ============================== 键盘避让（锁屏弹性上浮） ============================== */
+
+/**
+ * iOS 键盘弹出时不再压缩 WebView（capacitor.config.json 里 Keyboard.resize = none），
+ * 改为监听键盘高度，把锁屏卡片用弹性曲线整体上浮到键盘上方，品牌区收起让位。
+ * 这样输入密码时界面不会被顶掉/裁掉，而是「Q 弹地浮上来」。
+ */
+function mountKeyboardAvoidance() {
+  const lockView = $('lock-view');
+  const card = document.querySelector('.lock-card');
+  if (!lockView || !card) return;
+
+  let kb = 0;
+  let raf = 0;
+  let settleTimer = 0;
+
+  const isLockVisible = () => !lockView.classList.contains('hidden');
+
+  const apply = () => {
+    raf = 0;
+    const vv = window.visualViewport;
+    const vvKb = vv ? Math.max(0, window.innerHeight - vv.height - vv.offsetTop) : 0;
+    const h = Math.max(kb, vvKb);
+    const active = h > 80 && isLockVisible();
+    document.documentElement.classList.toggle('kb-open', active);
+    if (!active) {
+      lockView.style.setProperty('--kb-lift', '0px');
+      lockView.style.setProperty('--kb-scale', '1');
+      return;
+    }
+    const kbTop = window.innerHeight - h;
+    const ch = card.offsetHeight;
+    const rawTop = (window.innerHeight - ch) / 2;
+    const rawBottom = rawTop + ch;
+    let lift = rawBottom - kbTop + 18;
+    lift = Math.max(0, Math.min(lift, Math.max(0, rawTop - 14)));
+    lockView.style.setProperty('--kb-lift', `${Math.round(lift)}px`);
+    lockView.style.setProperty('--kb-scale', '0.985');
+  };
+
+  const schedule = (delay = 0) => {
+    if (delay) {
+      clearTimeout(settleTimer);
+      settleTimer = setTimeout(() => schedule(0), delay);
+      return;
+    }
+    if (!raf) raf = requestAnimationFrame(apply);
+  };
+
+  // 品牌区收起过渡结束后再量一次卡片高度
+  lockView.addEventListener('transitionend', (e) => {
+    if (e.propertyName === 'max-height') schedule();
+  });
+
+  // 原生键盘事件（Capacitor Keyboard 插件）
+  try {
+    const K = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.Keyboard;
+    if (K && K.addListener) {
+      K.addListener('keyboardWillShow', (info) => {
+        kb = (info && info.keyboardHeight) || Math.round(window.innerHeight * 0.38);
+        schedule(); schedule(140); schedule(380);
+      });
+      K.addListener('keyboardDidShow', (info) => {
+        if (info && info.keyboardHeight) kb = info.keyboardHeight;
+        schedule();
+      });
+      K.addListener('keyboardWillHide', () => { kb = 0; schedule(); });
+      K.addListener('keyboardDidHide', () => { kb = 0; schedule(); });
+    }
+  } catch {}
+
+  if (window.visualViewport) {
+    window.visualViewport.addEventListener('resize', () => schedule());
+    window.visualViewport.addEventListener('scroll', () => schedule());
+  }
+  window.addEventListener('resize', () => schedule());
+
+  // 聚焦 / 失焦兜底（无原生事件的环境，例如浏览器里）
+  lockView.addEventListener('focusin', (e) => {
+    if (!e.target.matches('input, textarea')) return;
+    schedule(); schedule(140); schedule(380); schedule(620);
+  });
+  lockView.addEventListener('focusout', () => {
+    setTimeout(() => {
+      const ae = document.activeElement;
+      if (!ae || !lockView.contains(ae) || !ae.matches('input, textarea')) {
+        kb = 0;
+        schedule();
+      }
+    }, 80);
+  });
+
+  // 编辑页 / 抽屉里的输入框：键盘弹出后把输入框滚到键盘上方
+  document.addEventListener('focusin', (e) => {
+    const el = e.target;
+    if (!el || !el.matches || !el.matches('input, textarea')) return;
+    if (lockView.contains(el)) return;
+    setTimeout(() => {
+      const vv = window.visualViewport;
+      const vvKb = vv ? Math.max(0, window.innerHeight - vv.height - vv.offsetTop) : 0;
+      const h = Math.max(kb, vvKb);
+      if (h < 80) return;
+      const scroller = el.closest('.detail-scroll, .drawer-body, .settings-body, .settings-page-body');
+      if (!scroller) return;
+      const er = el.getBoundingClientRect();
+      const limit = window.innerHeight - h - 14;
+      if (er.bottom > limit) {
+        scroller.scrollBy({ top: er.bottom - limit + 10, behavior: 'smooth' });
+      }
+    }, 380);
+  });
+}
+
 (async function boot() {
   bindEvents();
   restoreGlassAlpha();
@@ -2014,6 +2299,8 @@ function mountDroplets() {
   bindEffectControls();
   mountGlass();
   mountDroplets();
+  mountGlassOrb();
+  mountKeyboardAvoidance();
   await restoreWallpaper();
   try {
     await initLockView();

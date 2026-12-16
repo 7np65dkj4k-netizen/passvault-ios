@@ -26,6 +26,9 @@
   --drawer-alpha: 0.68;
   --font: -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", "PingFang SC", sans-serif;
   --mono: ui-monospace, "Cascadia Code", "SF Mono", Consolas, monospace;
+  /* 物理弹性曲线：按压松手后的过冲回弹（QQ 弹） */
+  --spring: cubic-bezier(0.34, 2.6, 0.64, 1);
+  --spring-soft: cubic-bezier(0.34, 1.56, 0.64, 1);
 }
 
 * { box-sizing: border-box; }
@@ -318,9 +321,11 @@ html.effects-tilt .entry-item.tilting {
    WKWebView 不支持 backdrop-filter 里的 SVG 位移折射（feDisplacementMap），
    所以边缘折射在 iPhone 上由 .glass::before 的高饱和/高亮边缘环模拟；
    中间部分保持和参考实现一致的通透：轻模糊 + 淡烟色 + 亮边 + 内反射。 */
+/* 性能：WebKit（iPhone）上每个 .glass 面板已经有一层 backdrop-filter 的 .glass-bg，
+   折射环再叠一层全尺寸 backdrop 太吃 GPU，这里直接关掉，只靠白色 sharp/reflect 描边。 */
 html.lg-webkit .glass::before {
-  -webkit-backdrop-filter: saturate(210%) brightness(1.14) contrast(1.10);
-  backdrop-filter: saturate(210%) brightness(1.14) contrast(1.10);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
 }
 html.lg-webkit .lg-spec {
   mix-blend-mode: normal;
@@ -349,6 +354,24 @@ html.lg-webkit .lg-spec {
   transition: opacity 0.22s ease;
   mix-blend-mode: screen;
   z-index: 0;
+}
+
+/* ============ QQ 弹按压（全站可点控件统一物理回弹） ============
+   按下 70ms 内快速压扁，松手后由 --spring 曲线过冲回弹（约 1.04 倍再回落），
+   像果冻/水滴被按了一下。只改 transform，不重绘阴影，省性能。 */
+.nav-item,
+.reveal-btn,
+.link-btn,
+.segmented button {
+  transition: transform 0.5s var(--spring), background 0.15s, color 0.15s, box-shadow 0.15s;
+}
+.nav-item:active,
+.reveal-btn:active,
+.link-btn:active,
+.segmented button:active {
+  transform: scale(0.9);
+  transition-duration: 0.07s;
+  transition-timing-function: cubic-bezier(0.3, 0.7, 0.5, 1);
 }
 
 /* 触控优化：去掉 iOS 的点击延迟与灰色高亮块 */
@@ -457,8 +480,8 @@ select {
   border-radius: 999px;
   cursor: pointer;
   white-space: nowrap;
-  -webkit-backdrop-filter: blur(2px) saturate(150%) var(--lg-bump, );
-  backdrop-filter: blur(2px) saturate(150%) var(--lg-bump, );
+  /* 性能：小控件不再各自开 backdrop-filter 图层（iOS 上几十个模糊层会掉帧），
+     通透感由半透明白色渐变 + sharp/reflect 高光负责 */
   box-shadow:
     inset 1px 1px 0 0 rgba(255, 255, 255, 0.62),
     inset -1px -1px 0 0 rgba(255, 255, 255, 0.58),
@@ -467,7 +490,7 @@ select {
     0 4px 14px rgba(16, 24, 40, 0.14),
     0 1px 3px rgba(16, 24, 40, 0.08);
   transition:
-    transform 0.18s cubic-bezier(0.34, 1.4, 0.64, 1),
+    transform 0.5s var(--spring),
     background 0.18s ease,
     box-shadow 0.18s ease;
 }
@@ -503,19 +526,15 @@ select {
     0 1px 3px rgba(16, 24, 40, 0.10);
 }
 
-/* 按下：玻璃被压扁，高光收紧 */
+/* 按下：玻璃被压扁（快速），松手时由上面的 --spring 曲线回弹过冲 —— QQ 弹 */
 .btn:active:not(:disabled) {
-  transform: scale(0.955);
+  transform: scale(0.9);
   background: linear-gradient(180deg,
     rgba(255, 255, 255, 0.56) 0%,
     rgba(255, 255, 255, 0.30) 52%,
     rgba(255, 255, 255, 0.34) 100%);
-  box-shadow:
-    inset 1px 1px 0 0 rgba(255, 255, 255, 0.85),
-    inset -1px -1px 0 0 rgba(255, 255, 255, 0.65),
-    inset 0 1px 5px rgba(16, 24, 40, 0.10),
-    0 1px 4px rgba(16, 24, 40, 0.10);
-  transition-duration: 0.06s;
+  transition-duration: 0.07s, 0.07s, 0.07s;
+  transition-timing-function: cubic-bezier(0.3, 0.7, 0.5, 1);
 }
 .btn:active:not(:disabled)::before { opacity: 0.45; }
 
@@ -525,8 +544,6 @@ select {
 .btn-primary {
   color: #fff;
   background: linear-gradient(180deg, rgba(54, 82, 102, 0.62) 0%, rgba(30, 52, 70, 0.72) 100%);
-  -webkit-backdrop-filter: blur(2px) saturate(160%) var(--lg-bump, );
-  backdrop-filter: blur(2px) saturate(160%) var(--lg-bump, );
   box-shadow:
     inset 1px 1px 0 0 rgba(255, 255, 255, 0.50),
     inset -1px -1px 0 0 rgba(255, 255, 255, 0.38),
@@ -555,6 +572,9 @@ select {
   background: linear-gradient(180deg, rgba(26, 46, 62, 0.82) 0%, rgba(18, 36, 50, 0.86) 100%);
 }
 
+/* 可拖动液态玻璃水滴：只在手机端显示（桌面端隐藏） */
+.glass-orb { display: none; }
+
 .btn-ghost { background: rgba(255, 255, 255, 0.44); }
 
 .btn-block { width: 100%; height: 42px; }
@@ -576,8 +596,6 @@ select {
       rgba(255, 255, 255, 0.12) 52%,
       rgba(255, 255, 255, 0.18) 100%),
     rgba(18, 20, 24, 0.06);
-  -webkit-backdrop-filter: blur(3px) saturate(150%);
-  backdrop-filter: blur(3px) saturate(150%);
   box-shadow:
     inset 1px 1px 0 0 rgba(255, 255, 255, 0.66),
     inset -1px -1px 0 0 rgba(255, 255, 255, 0.60),
@@ -595,7 +613,7 @@ select {
     rgba(18, 20, 24, 0.06);
   transform: translateY(-1px);
 }
-.btn-icon:active:not(:disabled) { transform: scale(0.93); }
+.btn-icon:active:not(:disabled) { transform: scale(0.86); transition-duration: 0.07s; }
 
 /* ============================ 开关（拉杆） ============================ */
 
@@ -637,7 +655,7 @@ select {
     0 1px 2px rgba(16, 24, 40, 0.20),
     inset 0 1.5px 0 #FFFFFF,
     inset 0 -1px 0 rgba(16, 24, 40, 0.07);
-  transition: transform 0.32s cubic-bezier(0.34, 1.5, 0.64, 1);
+  transition: transform 0.46s var(--spring);
 }
 
 .switch[aria-checked="true"] .switch-knob { transform: translateX(21px); }
@@ -775,17 +793,25 @@ select {
 
 /* ============================ 锁屏 ============================ */
 
+/* 锁屏容器固定铺满整个可视区域（不随键盘/地址栏伸缩而跳动） */
 .lock-view {
+  position: fixed;
+  inset: 0;
   display: flex;
   align-items: center;
   justify-content: center;
-  height: 100vh;
+  overflow: hidden;
 }
 
+/* 键盘弹出时：JS 写入 --kb-lift（上浮距离）与 --kb-scale，
+   用带过冲的弹性曲线过渡 —— 卡片是「Q 弹地浮上去」而不是硬生生被顶掉 */
 .lock-card {
   width: 396px;
   border-radius: 20px;
   animation: rise 0.4s cubic-bezier(0.22, 1, 0.36, 1);
+  transform: translate3d(0, calc(var(--kb-lift, 0px) * -1), 0) scale(var(--kb-scale, 1));
+  transition: transform 0.6s cubic-bezier(0.30, 1.42, 0.42, 1);
+  will-change: transform;
 }
 
 .lock-inner { padding: 36px 34px 28px; }
@@ -795,7 +821,26 @@ select {
   to { opacity: 1; transform: translateY(0) scale(1); }
 }
 
-.lock-brand { text-align: center; margin-bottom: 26px; }
+.lock-brand {
+  text-align: center;
+  margin-bottom: 26px;
+  max-height: 180px;
+  overflow: hidden;
+  transition:
+    max-height 0.5s var(--spring-soft),
+    margin-bottom 0.5s var(--spring-soft),
+    opacity 0.26s ease,
+    transform 0.5s var(--spring-soft);
+}
+/* 键盘弹出：品牌区收起让位，卡片变矮，刚好浮在键盘上方 */
+html.kb-open .lock-brand {
+  max-height: 0;
+  margin-bottom: 0;
+  opacity: 0;
+  transform: scale(0.86);
+  pointer-events: none;
+}
+html.kb-open .lock-inner { padding-top: 22px; padding-bottom: 20px; }
 .lock-brand .logo { margin-bottom: 12px; filter: drop-shadow(0 6px 14px rgba(28, 26, 23, 0.22)); }
 
 /* 锁梁开锁动画：解锁瞬间向上弹开 */
@@ -910,8 +955,6 @@ select {
   background: linear-gradient(180deg, rgba(47, 76, 94, 0.19) 0%, rgba(47, 76, 94, 0.30) 100%);
   color: var(--accent);
   font-weight: 500;
-  -webkit-backdrop-filter: blur(10px) saturate(160%) var(--lg-bump, );
-  backdrop-filter: blur(10px) saturate(160%) var(--lg-bump, );
   box-shadow:
     inset 0 0 0 1px rgba(255, 255, 255, 0.72),
     inset 0 1px 0 rgba(255, 255, 255, 0.6),
@@ -1186,8 +1229,6 @@ select {
   border: none;
   border-radius: 999px;
   cursor: pointer;
-  -webkit-backdrop-filter: blur(2px) saturate(150%) var(--lg-bump, );
-  backdrop-filter: blur(2px) saturate(150%) var(--lg-bump, );
   box-shadow:
     inset 1px 1px 0 0 rgba(255, 255, 255, 0.65),
     inset -1px -1px 0 0 rgba(255, 255, 255, 0.58),
@@ -1195,10 +1236,10 @@ select {
     inset -2px -2px 4px -1px rgba(255, 255, 255, 0.16),
     0 2px 8px rgba(16, 24, 40, 0.10),
     0 1px 2px rgba(16, 24, 40, 0.06);
-  transition: background 0.15s, transform 0.15s;
+  transition: background 0.15s, transform 0.5s var(--spring);
 }
 .mini-btn:hover { background: rgba(255, 255, 255, 0.62); color: var(--text); }
-.mini-btn:active { transform: scale(0.94); }
+.mini-btn:active { transform: scale(0.86); transition-duration: 0.07s; }
 
 .detail-meta {
   margin-top: 22px;
@@ -1238,8 +1279,8 @@ select {
   margin: 20px -36px 0;
   padding: 14px 36px 20px;
   background: rgba(250, 251, 254, 0.66);
-  -webkit-backdrop-filter: blur(18px) saturate(150%);
-  backdrop-filter: blur(18px) saturate(150%);
+  -webkit-backdrop-filter: blur(10px) saturate(150%);
+  backdrop-filter: blur(10px) saturate(150%);
   border-top: 1px solid var(--hairline);
 }
 
@@ -1389,8 +1430,8 @@ select {
     linear-gradient(180deg,
       rgba(253, 252, 250, var(--drawer-alpha, 0.68)) 0%,
       rgba(249, 248, 244, var(--drawer-alpha, 0.68)) 100%);
-  backdrop-filter: blur(34px) saturate(170%) brightness(1.05);
-  -webkit-backdrop-filter: blur(34px) saturate(170%) brightness(1.05);
+  backdrop-filter: blur(22px) saturate(170%) brightness(1.05);
+  -webkit-backdrop-filter: blur(22px) saturate(170%) brightness(1.05);
   box-shadow:
     -36px 0 90px rgba(18, 16, 13, 0.30),
     -10px 0 28px rgba(18, 16, 13, 0.12),
@@ -1468,7 +1509,7 @@ select {
   transition: background 0.15s, transform 0.15s;
 }
 .drawer-close:hover { background: #fff; }
-.drawer-close:active { transform: scale(0.9); }
+.drawer-close:active { transform: scale(0.84); transition-duration: 0.07s; }
 
 .drawer-body {
   flex: 1;
@@ -1514,15 +1555,13 @@ select {
   border: 1px solid rgba(255, 255, 255, 0.82);
   border-radius: 14px;
   cursor: pointer;
-  -webkit-backdrop-filter: blur(2px) saturate(160%) var(--lg-bump, );
-  backdrop-filter: blur(2px) saturate(160%) var(--lg-bump, );
   box-shadow:
     inset 1px 1px 0 rgba(255, 255, 255, 0.72),
     inset -1px -1px 0 rgba(255, 255, 255, 0.60),
     inset 2px 2px 6px 2px rgba(255, 255, 255, 0.18),
     0 2px 10px rgba(20, 18, 15, 0.06);
   transition:
-    transform 0.16s cubic-bezier(0.22, 1, 0.36, 1),
+    transform 0.5s var(--spring),
     box-shadow 0.16s,
     background 0.16s;
 }
@@ -1535,7 +1574,7 @@ select {
     inset 2px 2px 6px 2px rgba(255, 255, 255, 0.22),
     0 6px 18px rgba(20, 18, 15, 0.10);
 }
-.settings-card:active { transform: translateY(0) scale(0.985); }
+.settings-card:active { transform: scale(0.94); transition-duration: 0.07s; }
 .settings-card-icon {
   flex: 0 0 auto;
   width: 36px;
@@ -1598,7 +1637,7 @@ select {
   transition: background 0.15s, transform 0.12s;
 }
 .settings-back:hover { background: rgba(47, 76, 94, 0.17); }
-.settings-back:active { transform: scale(0.94); }
+.settings-back:active { transform: scale(0.88); transition-duration: 0.07s; }
 .settings-page-title {
   flex: 1;
   margin: 0;
@@ -1785,8 +1824,8 @@ select {
   font-size: 12.5px;
   color: #fff;
   background: rgba(28, 26, 23, 0.80);
-  -webkit-backdrop-filter: blur(14px) saturate(160%);
-  backdrop-filter: blur(14px) saturate(160%);
+  -webkit-backdrop-filter: blur(8px) saturate(160%);
+  backdrop-filter: blur(8px) saturate(160%);
   border: 1px solid rgba(255, 255, 255, 0.14);
   border-radius: 16px;
   box-shadow:
@@ -1940,8 +1979,6 @@ select {
 
   /* ---------- 锁屏 ---------- */
   .lock-view {
-    height: 100vh;
-    height: 100dvh;
     padding: calc(16px + env(safe-area-inset-top)) 16px calc(16px + env(safe-area-inset-bottom));
   }
   .lock-card { width: 100%; max-width: 396px; }
@@ -2176,7 +2213,7 @@ select {
     width: calc((100% - 10px) / 3);
     border-radius: 999px;
     transform: translateX(calc(var(--tab-index, 0) * 100%));
-    transition: transform 0.46s cubic-bezier(0.30, 1.26, 0.42, 1);
+    transition: transform 0.52s cubic-bezier(0.34, 1.7, 0.42, 1);
     background: linear-gradient(180deg,
       rgba(255, 255, 255, 0.46) 0%,
       rgba(255, 255, 255, 0.16) 48%,
@@ -2219,8 +2256,89 @@ select {
   .tab-item svg { width: 22px; height: 22px; display: block; }
   .tab-item.active { color: #1F3648; }
   .tab-item.active svg { filter: drop-shadow(0 1px 2px rgba(47, 76, 94, 0.28)); }
-  .tab-item:active { transform: scale(0.92); }
+  .tab-item:active { transform: scale(0.84); transition-duration: 0.07s; }
   .tab-label { line-height: 1; }
+
+  /* ---------- 可拖动液态玻璃水滴（iOS 26 风：按住拖动 / 松手弹性吸附边缘） ---------- */
+  .glass-orb {
+    display: flex;
+    position: fixed;
+    left: 0;
+    top: 0;
+    width: 62px;
+    height: 62px;
+    padding: 0;
+    border: none;
+    border-radius: 50%;
+    z-index: 16;
+    align-items: center;
+    justify-content: center;
+    color: #fff;
+    background:
+      radial-gradient(120% 120% at 32% 20%,
+        rgba(255, 255, 255, 0.46) 0%,
+        rgba(255, 255, 255, 0.12) 48%,
+        rgba(255, 255, 255, 0.18) 100%),
+      rgba(18, 20, 24, 0.10);
+    -webkit-backdrop-filter: blur(2.5px) saturate(190%) brightness(1.08);
+    backdrop-filter: blur(2.5px) saturate(190%) brightness(1.08);
+    box-shadow:
+      inset 1px 1px 0 0 rgba(255, 255, 255, 0.68),
+      inset -1px -1px 0 0 rgba(255, 255, 255, 0.62),
+      inset 2px 2px 8px 2px rgba(255, 255, 255, 0.26),
+      inset -2px -2px 6px -1px rgba(255, 255, 255, 0.20),
+      0 10px 24px rgba(18, 22, 30, 0.22),
+      0 2px 6px rgba(18, 22, 30, 0.10);
+    touch-action: none;
+    -webkit-tap-highlight-color: transparent;
+    user-select: none;
+    -webkit-user-select: none;
+    translate: 0 0;
+    scale: 1;
+    transition: opacity 0.24s ease, scale 0.5s var(--spring);
+    will-change: translate, scale;
+    contain: layout style;
+  }
+  /* 水滴边缘折射环（同 .glass 的 4px 环） */
+  .glass-orb::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: 50%;
+    pointer-events: none;
+    z-index: 1;
+    padding: 4px;
+    -webkit-backdrop-filter: saturate(230%) brightness(1.16) contrast(1.10);
+    backdrop-filter: saturate(230%) brightness(1.16) contrast(1.10);
+    -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+    -webkit-mask-composite: xor;
+    mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+    mask-composite: exclude;
+  }
+  .glass-orb svg {
+    position: relative;
+    z-index: 2;
+    pointer-events: none;
+    filter: drop-shadow(0 1px 3px rgba(20, 30, 44, 0.38));
+  }
+  .glass-orb-spec {
+    position: absolute;
+    inset: 0;
+    border-radius: 50%;
+    pointer-events: none;
+    z-index: 0;
+    opacity: 0;
+    background: radial-gradient(circle at var(--mx, 50%) var(--my, 50%),
+      rgba(255, 255, 255, 0.80), rgba(255, 255, 255, 0.22) 36%, transparent 68%);
+    transition: opacity 0.2s ease;
+  }
+  .glass-orb.pressing { scale: 0.9; }
+  .glass-orb.pressing .glass-orb-spec { opacity: 1; }
+  .app-view.detail-open .glass-orb {
+    opacity: 0;
+    pointer-events: none;
+    scale: 0.6;
+  }
 
   .toast-stack { bottom: calc(96px + env(safe-area-inset-bottom)); }
   .modal { padding: 16px; }

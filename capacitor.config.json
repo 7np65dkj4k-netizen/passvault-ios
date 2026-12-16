@@ -7,6 +7,9 @@
     "StatusBar": {
       "style": "LIGHT",
       "backgroundColor": "#E8E8E4"
+    },
+    "Keyboard": {
+      "resize": "none"
     }
   }
 }
