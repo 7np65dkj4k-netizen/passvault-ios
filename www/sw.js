@@ -1,13 +1,14 @@
 /* PassVault PWA Service Worker：网络优先 + 离线回退缓存 */
 'use strict';
 
-const CACHE = 'passvault-v3';
+const CACHE = 'passvault-v4';
 const ASSETS = [
   './',
   './index.html',
   './style.css',
   './renderer.js',
   './bridge.js',
+  './license.js',
   './liquid-glass.js',
   './manifest.json',
   './icons/icon-192.png',

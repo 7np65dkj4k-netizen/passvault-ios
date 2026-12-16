@@ -99,6 +99,61 @@
     </div>
   </div>
 
+  <!-- ============================ 激活页（仅安卓版，一机一码） ============================ -->
+  <div id="activate-view" class="activate-view hidden">
+    <div class="lock-card glass activate-card">
+      <div class="glass-bg" data-glass data-radius="20" data-band="22" data-scale="28" data-blur="6"></div>
+      <div class="lock-sheen" aria-hidden="true"></div>
+
+      <div class="glass-inner lock-inner">
+        <div class="lock-brand">
+          <svg class="logo lock-logo" viewBox="0 0 48 48" width="46" height="46" aria-hidden="true">
+            <defs>
+              <linearGradient id="logoGradAct" x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0%" stop-color="#4C4C4C" />
+                <stop offset="100%" stop-color="#262626" />
+              </linearGradient>
+            </defs>
+            <rect x="10" y="21" width="28" height="20" rx="5.5" fill="url(#logoGradAct)"/>
+            <path d="M16.5 21 V15.5 a7.5 7.5 0 0 1 15 0 V21"
+                  fill="none" stroke="url(#logoGradAct)" stroke-width="4.6" stroke-linecap="round"/>
+            <circle cx="24" cy="29.5" r="3.1" fill="#fff"/>
+            <rect x="22.5" y="31" width="3" height="5.6" rx="1.5" fill="#fff"/>
+          </svg>
+          <h1>激活 PassVault</h1>
+          <p>一机一码 · 激活后永久有效</p>
+        </div>
+
+        <div class="activate-device">
+          <label>本机设备码</label>
+          <div class="activate-device-row">
+            <code id="act-device-code">—</code>
+            <button type="button" class="btn btn-ghost btn-xs" id="btn-copy-device">复制</button>
+          </div>
+          <p class="muted small-text">把这串设备码发给开发者，换取这台手机的专属激活码。</p>
+        </div>
+
+        <form id="activate-form" autocomplete="off">
+          <div class="form-group">
+            <label for="act-code">激活码</label>
+            <textarea id="act-code" class="activate-code-input" rows="3"
+                      placeholder="粘贴激活码（不区分大小写，换行、空格、横线都可以）"
+                      autocapitalize="characters" autocorrect="off" spellcheck="false"></textarea>
+          </div>
+          <div id="act-error" class="error-box hidden"></div>
+          <button type="submit" id="act-submit" class="btn btn-primary btn-block">
+            <span class="btn-spinner" id="act-spinner" aria-hidden="true"></span>
+            <span id="act-submit-label">激活</span>
+          </button>
+        </form>
+
+        <p class="muted small-text activate-note">
+          激活码与这台设备绑定，转发到其他手机无效；激活状态只保存在本机，不需要联网。
+        </p>
+      </div>
+    </div>
+  </div>
+
   <!-- ============================ 主界面 ============================ -->
   <div id="app-view" class="app-view hidden">
 
@@ -579,10 +634,10 @@
           <!-- 安全详情 -->
           <div class="settings-page-content" id="page-security">
             <section class="settings-section">
-              <h3>面容解锁</h3>
+              <h3 id="faceid-section-title">面容解锁</h3>
               <div class="setting-row">
                 <div class="setting-label">
-                  <span>面容解锁（Face ID）</span>
+                  <span id="faceid-name">面容解锁（Face ID）</span>
                   <small id="faceid-hint">开启后，锁屏时刷一下脸即可解锁保险库。</small>
                 </div>
                 <button type="button" class="switch" id="s-faceid-toggle"
@@ -601,7 +656,7 @@
                   <button type="button" class="btn btn-ghost btn-xs" id="btn-faceid-cancel">取消</button>
                 </div>
               </div>
-              <p class="muted small-text faceid-note">
+              <p class="muted small-text faceid-note" id="faceid-note">
                 主密码会保存在这台 iPhone 的 Keychain 里，只有通过面容验证后才会取出用于解锁；关闭面容解锁或修改主密码时会自动更新。
               </p>
             </section>
@@ -684,6 +739,7 @@
               <h3>关于</h3>
               <dl class="meta-list">
                 <dt>版本</dt><dd id="about-version">—</dd>
+                <dt class="hidden" id="about-device-dt">设备码</dt><dd class="hidden" id="about-device-dd">—</dd>
                 <dt>加密方式</dt><dd>AES-256-GCM</dd>
                 <dt>密钥派生</dt><dd>PBKDF2-HMAC-SHA256（210,000 次）</dd>
                 <dt>数据位置</dt><dd><button type="button" class="link-btn" id="btn-reveal">导出备份文件</button></dd>
@@ -796,6 +852,7 @@
   <div class="toast-stack" id="toast-stack"></div>
 
   <script src="liquid-glass.js"></script>
+  <script src="license.js"></script>
   <script src="bridge.js"></script>
   <script src="renderer.js"></script>
 </body>

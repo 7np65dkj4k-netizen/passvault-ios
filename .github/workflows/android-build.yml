@@ -1,0 +1,114 @@
+name: Build Android APK
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'www/**'
+      - 'android-res/**'
+      - 'scripts/patch-android.py'
+      - '.github/workflows/android-build.yml'
+      - 'package.json'
+      - 'package-lock.json'
+      - 'capacitor.config.json'
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Setup Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install dependencies
+        run: npm ci
+
+      # 安卓键盘用系统原生调整（adjustResize），让输入框自然顶起，不改 iOS 用的 none
+      - name: Patch capacitor config for Android keyboard
+        run: sed -i 's/"resize": "none"/"resize": "native"/' capacitor.config.json
+
+      - name: Add Android platform
+        run: npx cap add android
+
+      - name: Sync web assets
+        run: npx cap sync android
+
+      # 自定义图标（由用户提供的原图矢量重建生成的高清 mipmap）
+      - name: Apply app icons
+        run: |
+          cp -r android-res/mipmap-* android/app/src/main/res/
+          ls -la android/app/src/main/res/mipmap-xxxhdpi/
+
+      # 版本号 / 签名配置 / 权限（加 USE_BIOMETRIC、去掉 INTERNET 让应用无联网权限）
+      - name: Prepare signing key
+        id: signing
+        env:
+          KS_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KS_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          mkdir -p signing
+          if [ -n "$KS_B64" ]; then
+            echo "$KS_B64" | base64 -d > signing/release.keystore
+            echo "store=secrets" >> "$GITHUB_OUTPUT"
+            echo "Using keystore from GitHub Secrets"
+          else
+            keytool -genkeypair -v -keystore signing/release.keystore -alias passvault \
+              -keyalg RSA -keysize 2048 -validity 10000 \
+              -storepass PassVault2026Sign -keypass PassVault2026Sign \
+              -dname "CN=PassVault, OU=Personal, O=PassVault, L=Local, ST=Local, C=CN"
+            echo "store=ephemeral" >> "$GITHUB_OUTPUT"
+            echo "::warning::未配置 ANDROID_KEYSTORE_BASE64，本次使用临时签名密钥；每次构建签名不同，无法覆盖升级（需卸载重装）。"
+          fi
+
+      - name: Patch Android project
+        env:
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [ -z "$ANDROID_KEYSTORE_PASSWORD" ]; then
+            export ANDROID_KEYSTORE_PASSWORD=PassVault2026Sign
+            export ANDROID_KEY_ALIAS=passvault
+            export ANDROID_KEY_PASSWORD=PassVault2026Sign
+          fi
+          python3 scripts/patch-android.py android
+          grep -n "versionCode\|versionName\|signingConfig" android/app/build.gradle
+          grep -n "uses-permission" android/app/src/main/AndroidManifest.xml
+
+      - name: Build release APK
+        run: |
+          cd android
+          chmod +x gradlew
+          ./gradlew assembleRelease --no-daemon --stacktrace
+
+      - name: Package APK
+        run: |
+          APK=android/app/build/outputs/apk/release/app-release.apk
+          cp "$APK" PassVault-android-2.1.0.apk
+          ls -la PassVault-android-2.1.0.apk
+          sha256sum PassVault-android-2.1.0.apk
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: PassVault-android-apk
+          path: PassVault-android-2.1.0.apk
+          retention-days: 30

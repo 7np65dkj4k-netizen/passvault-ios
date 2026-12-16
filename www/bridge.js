@@ -21,9 +21,25 @@
     window.Capacitor.isNativePlatform()
   );
 
+  // 实际运行平台：原生由 Capacitor 提供（ios / android），浏览器里是 web。
+  // 本地预览安卓界面时可用 index.html?android=1 强制按安卓模式渲染（只能打开、不能关掉）。
+  const RAW_PLATFORM = (() => {
+    try {
+      if (window.Capacitor && typeof window.Capacitor.getPlatform === 'function') {
+        const p = window.Capacitor.getPlatform();
+        if (p) return p;
+      }
+    } catch { /* 忽略 */ }
+    return 'web';
+  })();
+  const FORCE_ANDROID = /[?&]android=1(?:&|$)/.test(String((window.location && window.location.search) || ''));
+  const PLATFORM = RAW_PLATFORM === 'android' || FORCE_ANDROID ? 'android' : RAW_PLATFORM;
+  const isAndroid = PLATFORM === 'android';
+
   const PREF_KEY = 'passvault.vault';      // 加密后的保险库
   const SETTINGS_KEY = 'passvault.settings'; // 非敏感界面设置（玻璃透明度等）
-  const BIOMETRIC_SERVER = 'passvault.vault'; // Keychain 里保存主密码用的 server 标识
+  const BIOMETRIC_SERVER = 'passvault.vault'; // Keychain / Keystore 里保存主密码用的 server 标识
+  const DEVICE_ID_KEY = 'passvault.deviceid'; // 浏览器预览时的伪设备标识（原生走 Device 插件）
 
   // 内置分类：最后一个是兜底分类「自定义」（旧版本叫「其他」）
   const DEFAULT_CATEGORIES = [
@@ -208,7 +224,48 @@
     await store.set(SETTINGS_KEY, JSON.stringify({ ...ui, ...(partial || {}) }));
   }
 
-  /* ---------------- 面容解锁（Face ID / Touch ID） ---------------- */
+  /* ---------------- 一机一码激活（仅 Android 版要求） ---------------- */
+
+  function licenseCore() {
+    return window.PassVaultLicense || null;
+  }
+
+  /** 取设备唯一标识：原生用 Capacitor Device 插件（Android = ANDROID_ID 派生，重装不变），浏览器用本地随机 UUID */
+  async function getDeviceId() {
+    try {
+      const Dev = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.Device;
+      if (Dev && Dev.getId) {
+        const res = await Dev.getId();
+        if (res && res.identifier) return String(res.identifier);
+      }
+    } catch { /* 插件不可用时退回本地标识 */ }
+    let id = await store.get(DEVICE_ID_KEY);
+    if (!id) {
+      id = 'web-' + (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2));
+      await store.set(DEVICE_ID_KEY, id);
+    }
+    return id;
+  }
+
+  async function getDeviceCode() {
+    const core = licenseCore();
+    if (!core) return '';
+    return core.deviceCodeFromId(await getDeviceId());
+  }
+
+  /** 当前激活状态；required=false（iOS / 浏览器）时永远视为已激活 */
+  async function licenseState() {
+    const required = isAndroid;
+    let deviceCode = '';
+    try { deviceCode = await getDeviceCode(); } catch { deviceCode = ''; }
+    if (!required) return { required: false, activated: true, deviceCode, platform: PLATFORM };
+    const ui = await readUiSettings();
+    const lic = ui.license || {};
+    const activated = !!(lic.activated && lic.device && lic.device === deviceCode && deviceCode);
+    return { required: true, activated, deviceCode, platform: PLATFORM };
+  }
+
+  /* ---------------- 面容 / 生物识别解锁 ---------------- */
 
   function bioPlugin() {
     try {
@@ -229,16 +286,27 @@
     return raw === undefined || raw === null ? '' : String(raw);
   }
 
-  /** 把插件的错误码翻译成用户看得懂的话 */
+  /** 生物识别的中文称呼：iOS 叫面容/触控 ID，Android 叫指纹/面容 */
+  function bioName() {
+    if (isAndroid) return '指纹 / 面容';
+    return '面容';
+  }
+
+  /** 把插件的错误码翻译成用户看得懂的话（Android / iOS 错误码已由插件统一） */
   function bioMessage(err) {
     const code = bioErrorCode(err);
     switch (code) {
-      case '1': return '此设备不支持面容解锁';
-      case '2': return '面容尝试次数过多已锁定，请先用主密码解锁设备';
-      case '3': return '尚未录入面容，请先在系统「设置 → 面容 ID 与密码」中录入';
-      case '10': return '面容验证失败，请重试或输入主密码';
-      case '14': return '设备未设置锁屏密码，无法使用面容解锁';
-      default: return (err && (err.message || err.errorMessage)) || '面容验证失败';
+      case '1': return `此设备不支持${bioName()}解锁`;
+      case '2': return isAndroid
+        ? '生物识别已被系统锁定，请先用主密码解锁设备后再试'
+        : '面容尝试次数过多已锁定，请先用主密码解锁设备';
+      case '3': return isAndroid
+        ? '尚未录入指纹或面容，请先在系统「设置 → 安全 → 指纹 / 面容」中录入'
+        : '尚未录入面容，请先在系统「设置 → 面容 ID 与密码」中录入';
+      case '4': return '尝试次数过多，请稍后再试或输入主密码';
+      case '10': return isAndroid ? '验证失败，请重试或输入主密码' : '面容验证失败，请重试或输入主密码';
+      case '14': return '设备未设置锁屏密码，无法使用生物识别解锁';
+      default: return (err && (err.message || err.errorMessage)) || '生物识别验证失败';
     }
   }
 
@@ -289,7 +357,7 @@
     const sets = [];
     if (options.upper) sets.push('ABCDEFGHIJKLMNOPQRSTUVWXYZ');
     if (options.lower) sets.push('abcdefghijklmnopqrstuvwxyz');
-    if (options.digits) sets.push('0123456789');
+    if (options.digits) sets.push(Array.from({ length: 10 }, (_, i) => String(i)).join(''));
     if (options.symbols) sets.push('!@#$%^&*()-_=+[]{};:,.<>?');
     if (options.avoidAmbiguous) {
       sets.forEach((s, i) => {
@@ -387,7 +455,9 @@
           canceled: false,
           saved: true,
           filename,
-          message: '已保存到「文件」App → 我的 iPhone → PassVault'
+          message: isAndroid
+            ? '已保存到应用文档目录，可在「文件管理」里找到'
+            : '已保存到「文件」App → 我的 iPhone → PassVault'
         };
       } catch (err) {
         // 写入失败则退回分享 / 下载
@@ -430,12 +500,15 @@
     })),
 
     info: wrap(async () => ({
-      version: '2.0.1',
-      platform: 'ios',
+      version: '2.1.0',
+      platform: PLATFORM,
       name: 'PassVault'
     })),
 
     create: wrap(async (password) => {
+      // 安卓版：未激活不允许创建保险库（界面已拦截，这里再兜一层）
+      const lic = await licenseState();
+      if (lic.required && !lic.activated) throw new Error('请先激活应用');
       const salt = crypto.getRandomValues(new Uint8Array(16));
       const key = await deriveKey(password, salt, ITER);
       const { iv, ct } = await encryptJson(key, {
@@ -683,8 +756,12 @@
       try {
         const res = await bio.isAvailable({ useFallback: false });
         base.available = !!res.isAvailable;
-        base.biometryType =
-          res.biometryType === 2 ? 'face' : res.biometryType === 1 ? 'touch' : 'none';
+        // iOS：1=Touch ID 2=Face ID；Android：3=指纹 4=面容 5=虹膜 6=多种
+        const t = res.biometryType;
+        if (t === 'face' || t === 2 || t === 4) base.biometryType = 'face';
+        else if (t === 'touch' || t === 1 || t === 3) base.biometryType = 'touch';
+        else if (t === 5 || t === 6) base.biometryType = 'multiple';
+        else base.biometryType = 'none';
         if (res.errorCode !== undefined) base.errorCode = String(res.errorCode);
       } catch (err) {
         base.errorCode = bioErrorCode(err);
@@ -695,7 +772,7 @@
     biometricEnable: wrap(async (password) => {
       if (!state.db) throw new Error('保险库未解锁');
       const bio = bioPlugin();
-      if (!bio || !bio.setCredentials) throw new Error('此设备不支持面容解锁');
+      if (!bio || !bio.setCredentials) throw new Error(`此设备不支持${bioName()}解锁`);
       // 开启前必须验证主密码，避免别人拿到已解锁的手机就能偷偷开启面容
       const checkKey = await deriveKey(String(password || ''), fromB64(vault.salt), vault.iter);
       try {
@@ -731,14 +808,23 @@
 
     biometricUnlock: wrap(async () => {
       const ui = await readUiSettings();
-      if (!ui.biometric) throw new Error('面容解锁未开启');
+      if (!ui.biometric) throw new Error(`${bioName()}解锁未开启`);
       const bio = bioPlugin();
-      if (!bio || !bio.verifyIdentity) throw new Error('此设备不支持面容解锁');
+      if (!bio || !bio.verifyIdentity) throw new Error(`此设备不支持${bioName()}解锁`);
       try {
-        await bio.verifyIdentity({
-          reason: '使用面容解锁 PassVault',
-          useFallback: false
-        });
+        const opts = isAndroid
+          ? {
+              title: '解锁 PassVault',
+              subtitle: '验证指纹或面容以解锁保险库',
+              negativeButtonText: '使用主密码',
+              maxAttempts: 3,
+              useFallback: false
+            }
+          : {
+              reason: '使用面容解锁 PassVault',
+              useFallback: false
+            };
+        await bio.verifyIdentity(opts);
       } catch (err) {
         const code = bioErrorCode(err);
         // 用户主动取消 / 系统打断：静默处理，不算错误
@@ -753,14 +839,35 @@
       try {
         cred = await bio.getCredentials({ server: BIOMETRIC_SERVER });
       } catch {
-        const e = new Error('面容凭据丢失，请用主密码解锁后在设置中重新开启面容解锁');
+        const e = new Error(`${bioName()}凭据丢失，请用主密码解锁后在设置中重新开启`);
         e.code = 'nocred';
         throw e;
       }
       const password = cred && cred.password;
-      if (!password) throw new Error('面容凭据为空，请用主密码解锁');
+      if (!password) throw new Error(`${bioName()}凭据为空，请用主密码解锁`);
       await unlockWithPassword(password);
       return { canceled: false };
+    }),
+
+    /* ---------------- 一机一码激活 API ---------------- */
+
+    licenseStatus: wrap(async () => licenseState()),
+
+    licenseActivate: wrap(async (code) => {
+      const core = licenseCore();
+      if (!core) throw new Error('激活模块缺失');
+      const dev = await getDeviceCode();
+      const clean = core.normalize(code);
+      if (!clean) throw new Error('请粘贴激活码');
+      if (clean.length !== 103) {
+        throw new Error('激活码不完整：应为一整串（约 100 位字符），请从聊天记录里完整复制后粘贴');
+      }
+      const ok = await core.verifyActivation(code, dev);
+      if (!ok) throw new Error('激活码无效：与这台手机的设备码不匹配，请确认发的是本机设备码对应的激活码');
+      await writeUiSettings({
+        license: { activated: true, device: dev, activatedAt: Date.now() }
+      });
+      return { activated: true, deviceCode: dev };
     }),
 
     // 生成 / 复制

@@ -19,6 +19,11 @@ const state = {
   deleteArmed: false
 };
 
+// 运行平台：'ios' | 'android' | 'web'（启动时从 bridge.info() 读取）
+let APP_PLATFORM = 'web';
+// 一机一码激活状态（仅安卓版 required=true）
+let licenseInfo = { required: false, activated: true, deviceCode: '' };
+
 const FALLBACK_CATEGORIES = [
   { id: 'login', name: '登录' },
   { id: 'card', name: '银行卡' },
@@ -382,6 +387,11 @@ let faceIdStatus = { supported: false, available: false, biometryType: 'none', e
 let faceIdConfirmOpen = false;
 
 function faceIdLabel() {
+  if (APP_PLATFORM === 'android') {
+    if (faceIdStatus.biometryType === 'face') return '面容';
+    if (faceIdStatus.biometryType === 'touch') return '指纹';
+    return '指纹 / 面容';
+  }
   return faceIdStatus.biometryType === 'touch' ? '触控 ID' : '面容 ID';
 }
 
@@ -398,6 +408,8 @@ async function refreshFaceIdStatus() {
 
 /** 同步锁屏按钮 + 设置页开关与提示 */
 function syncFaceIdUi() {
+  const isAnd = APP_PLATFORM === 'android';
+  const bioText = faceIdLabel();
   const btn = $('btn-faceid');
   if (btn) {
     const showOnLock =
@@ -406,7 +418,11 @@ function syncFaceIdUi() {
       faceIdStatus.enabled && faceIdStatus.available;
     btn.classList.toggle('hidden', !showOnLock);
     const label = $('faceid-label');
-    if (label) label.textContent = faceIdStatus.biometryType === 'touch' ? '使用触控 ID 解锁' : '使用面容解锁';
+    if (label) {
+      label.textContent = isAnd
+        ? `使用${bioText}解锁`
+        : faceIdStatus.biometryType === 'touch' ? '使用触控 ID 解锁' : '使用面容解锁';
+    }
   }
 
   const sw = $('s-faceid-toggle');
@@ -417,16 +433,23 @@ function syncFaceIdUi() {
   const hint = $('faceid-hint');
   if (hint) {
     if (!faceIdStatus.supported) {
-      hint.textContent = '仅在 iPhone 原生 App 中可用（需设备支持面容 ID 并已录入）。';
+      hint.textContent = isAnd
+        ? '仅在安卓原生 App 中可用（需设备支持指纹或面容并已录入）。'
+        : '仅在 iPhone 原生 App 中可用（需设备支持面容 ID 并已录入）。';
     } else if (!faceIdStatus.available) {
-      hint.textContent =
-        faceIdStatus.errorCode === '3'
-          ? '尚未录入面容：请先在系统「设置 → 面容 ID 与密码」中录入。'
-          : '此设备暂不可用面容解锁（可能未设置锁屏密码）。';
+      hint.textContent = faceIdStatus.errorCode === '3'
+        ? (isAnd
+            ? '尚未录入指纹或面容：请先在系统「设置 → 安全」中录入。'
+            : '尚未录入面容：请先在系统「设置 → 面容 ID 与密码」中录入。')
+        : (isAnd
+            ? '此设备暂不可用生物识别解锁（可能未设置锁屏密码或未录入指纹/面容）。'
+            : '此设备暂不可用面容解锁（可能未设置锁屏密码）。');
     } else if (faceIdStatus.enabled) {
-      hint.textContent = `已开启：锁屏时可以用${faceIdLabel()}快速解锁保险库。`;
+      hint.textContent = `已开启：锁屏时可以用${bioText}快速解锁保险库。`;
     } else {
-      hint.textContent = '开启后，锁屏时刷一下脸即可解锁保险库，主密码仍可随时使用。';
+      hint.textContent = isAnd
+        ? '开启后，锁屏时验证指纹或面容即可解锁保险库，主密码仍可随时使用。'
+        : '开启后，锁屏时刷一下脸即可解锁保险库，主密码仍可随时使用。';
     }
   }
   const confirm = $('faceid-confirm');
@@ -606,6 +629,145 @@ function showLockView(reason) {
   $('lock-view').style.setProperty('--kb-scale', '1');
   refreshFaceIdStatus();
   setTimeout(() => $('master-password').focus(), 50);
+}
+
+/* ============================== 一机一码激活（仅安卓版） ============================== */
+
+function setActivateLoading(loading) {
+  const btn = $('act-submit');
+  if (!btn) return;
+  btn.classList.toggle('loading', loading);
+  btn.disabled = loading;
+  const label = $('act-submit-label');
+  if (label) label.textContent = loading ? '正在验证…' : '激活';
+}
+
+async function showActivateView() {
+  hide($('lock-view'));
+  hide($('app-view'));
+  show($('activate-view'));
+  const codeEl = $('act-device-code');
+  if (codeEl) codeEl.textContent = licenseInfo.deviceCode || '—';
+  const input = $('act-code');
+  if (input) input.value = '';
+  hide($('act-error'));
+  setActivateLoading(false);
+}
+
+async function handleActivateSubmit(event) {
+  event.preventDefault();
+  const errorBox = $('act-error');
+  const input = $('act-code');
+  const code = input ? input.value : '';
+  hide(errorBox);
+  if (!String(code || '').trim()) {
+    errorBox.textContent = '请粘贴激活码';
+    show(errorBox);
+    return;
+  }
+  setActivateLoading(true);
+  try {
+    const res = await call(api.licenseActivate, code);
+    licenseInfo = {
+      required: true,
+      activated: true,
+      deviceCode: (res && res.deviceCode) || licenseInfo.deviceCode
+    };
+    hide($('activate-view'));
+    show($('lock-view'));
+    playSound('unlock');
+    toast('激活成功');
+    await initLockView();
+  } catch (err) {
+    errorBox.textContent = err.message;
+    show(errorBox);
+  } finally {
+    setActivateLoading(false);
+  }
+}
+
+async function handleCopyDeviceCode() {
+  const code = licenseInfo.deviceCode || '';
+  if (!code) return;
+  try {
+    await call(api.copy, code);
+    playSound('copy');
+    toast('设备码已复制');
+  } catch {
+    toast('复制失败');
+  }
+}
+
+/* ============================== 安卓平台适配 ============================== */
+
+/** 安卓端替换 iOS 专属文案（面容解锁 → 生物识别、显示设备码） */
+function applyPlatformTexts() {
+  if (APP_PLATFORM !== 'android') return;
+  document.documentElement.classList.add('platform-android');
+  const set = (id, text) => { const el = $(id); if (el) el.textContent = text; };
+  set('faceid-section-title', '生物识别解锁');
+  set('faceid-name', '指纹 / 面容解锁');
+  set('faceid-hint', '开启后，锁屏时验证指纹或面容即可解锁保险库。');
+  set('faceid-note', '主密码会用这台手机的 Android Keystore 加密保存，只有通过指纹或面容验证后才会取出用于解锁；关闭生物识别解锁或修改主密码时会自动更新。');
+  const dt = $('about-device-dt');
+  const dd = $('about-device-dd');
+  if (dt) show(dt);
+  if (dd) {
+    dd.textContent = licenseInfo.deviceCode || '—';
+    show(dd);
+  }
+}
+
+/** 安卓实体/手势返回键：按当前最上层界面逐级返回，主界面时退出 */
+function handleAndroidBack() {
+  const exitApp = () => {
+    try {
+      const AppP = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.App;
+      if (AppP && AppP.exitApp) AppP.exitApp();
+    } catch { /* 忽略 */ }
+  };
+  if ($('activate-view') && !$('activate-view').classList.contains('hidden')) { exitApp(); return; }
+  if (!$('lock-view').classList.contains('hidden')) { exitApp(); return; }
+
+  if ($('mail-editor') && !$('mail-editor').classList.contains('hidden')) { closeMailEditor(); return; }
+  if ($('mail-drawer').classList.contains('open')) { closeMailDrawer(); return; }
+  if ($('settings-drawer').classList.contains('open')) {
+    if (typeof activeSection !== 'undefined' && activeSection !== 'home') setSettingsSection('home');
+    else closeSettings();
+    return;
+  }
+  if ($('app-view').classList.contains('sidebar-open')) { closeSidebar(); return; }
+  if ($('entry-form') && !$('entry-form').classList.contains('hidden')) {
+    if (state.selectedId) selectEntry(state.selectedId);
+    else showEmptyState();
+    return;
+  }
+  if ($('detail-view') && !$('detail-view').classList.contains('hidden')) { showEmptyState(); return; }
+  if (!$('app-view').classList.contains('hidden')) {
+    // 主界面：回到列表 tab 后再按一次退出
+    if (state.filter !== 'all' || state.query) {
+      state.filter = 'all';
+      state.query = '';
+      const search = $('search');
+      if (search) search.value = '';
+      setActiveTab('list');
+      renderCategories();
+      renderList();
+      return;
+    }
+    exitApp();
+    return;
+  }
+  exitApp();
+}
+
+function bindAndroidBack() {
+  if (APP_PLATFORM !== 'android') return;
+  try {
+    const AppP = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.App;
+    if (!AppP || !AppP.addListener) return;
+    AppP.addListener('backButton', () => handleAndroidBack());
+  } catch { /* 忽略 */ }
 }
 
 /* ============================== 进入主界面 ============================== */
@@ -2209,6 +2371,12 @@ async function openWallpaperEngine() {
 function bindEvents() {
   $('lock-form').addEventListener('submit', handleLockSubmit);
 
+  // 激活页（仅安卓版会显示）
+  const activateForm = $('activate-form');
+  if (activateForm) activateForm.addEventListener('submit', handleActivateSubmit);
+  const copyDeviceBtn = $('btn-copy-device');
+  if (copyDeviceBtn) copyDeviceBtn.addEventListener('click', handleCopyDeviceCode);
+
   const faceBtn = $('btn-faceid');
   if (faceBtn) faceBtn.addEventListener('click', handleFaceIdUnlock);
   const faceToggle = $('s-faceid-toggle');
@@ -2230,8 +2398,10 @@ function bindEvents() {
       if (!faceIdStatus.available) {
         toast(
           faceIdStatus.supported
-            ? '此设备暂不可用面容解锁，请先在系统设置中录入面容 ID'
-            : '仅在 iPhone 原生 App 中可用'
+            ? (APP_PLATFORM === 'android'
+                ? '此设备暂不可用生物识别解锁，请先在系统设置中录入指纹或面容'
+                : '此设备暂不可用面容解锁，请先在系统设置中录入面容 ID')
+            : (APP_PLATFORM === 'android' ? '仅在安卓原生 App 中可用' : '仅在 iPhone 原生 App 中可用')
         );
         return;
       }
@@ -3383,6 +3553,11 @@ function mountKeyboardAvoidance() {
 
 (async function boot() {
   bindEvents();
+  // 先取平台信息（iOS / Android / 浏览器预览）
+  try {
+    const info = await call(api.info);
+    APP_PLATFORM = (info && info.platform) || 'web';
+  } catch { APP_PLATFORM = 'web'; }
   restoreGlassAlpha();
   loadEffects();
   bindEffectControls();
@@ -3395,6 +3570,15 @@ function mountKeyboardAvoidance() {
   mountTabbarGlow();
   await restoreWallpaper();
   try {
+    // 一机一码：安卓版未激活时先停在激活页
+    const lic = await call(api.licenseStatus);
+    if (lic) licenseInfo = lic;
+    applyPlatformTexts();
+    bindAndroidBack();
+    if (licenseInfo.required && !licenseInfo.activated) {
+      await showActivateView();
+      return;
+    }
     await initLockView();
   } catch (err) {
     $('lock-error').textContent = err.message;

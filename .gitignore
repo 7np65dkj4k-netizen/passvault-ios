@@ -8,3 +8,7 @@ passvault-backup-*.json
 .DS_Store
 downloads/
 .pwtest/
+android/
+android-signing/
+signing/
+tools/license-private-key.pem
