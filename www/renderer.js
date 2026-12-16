@@ -8,11 +8,13 @@ const state = {
   createMode: false,
   entries: [],
   categories: [],
+  mailAccounts: [],
   settings: { autoLockMinutes: 5, clipboardSeconds: 20, glassAlpha: 0.55 },
   filter: 'all',
   query: '',
   selectedId: null,
   editingId: null,
+  editingCategoryId: null,
   view: 'empty',
   deleteArmed: false
 };
@@ -21,13 +23,13 @@ const FALLBACK_CATEGORIES = [
   { id: 'login', name: '登录' },
   { id: 'card', name: '银行卡' },
   { id: 'note', name: '安全笔记' },
-  { id: 'other', name: '其他' }
+  { id: 'other', name: '自定义' }
 ];
 
 /** 分类 id → 名称 */
 function categoryName(id) {
   const found = state.categories.find((c) => c.id === id);
-  return found ? found.name : '其他';
+  return found ? found.name : '自定义';
 }
 
 const AVATAR_COLORS = [
@@ -374,6 +376,112 @@ function playUnlockAnimation() {
   return new Promise((resolve) => setTimeout(resolve, 400));
 }
 
+/* ---------- 面容解锁（Face ID / Touch ID） ---------- */
+
+let faceIdStatus = { supported: false, available: false, biometryType: 'none', enabled: false };
+let faceIdConfirmOpen = false;
+
+function faceIdLabel() {
+  return faceIdStatus.biometryType === 'touch' ? '触控 ID' : '面容 ID';
+}
+
+async function refreshFaceIdStatus() {
+  try {
+    const res = await api.biometricStatus();
+    if (res && res.ok && res.data) faceIdStatus = res.data;
+  } catch {
+    /* 浏览器或旧环境没有该插件，保持不可用状态 */
+  }
+  syncFaceIdUi();
+  return faceIdStatus;
+}
+
+/** 同步锁屏按钮 + 设置页开关与提示 */
+function syncFaceIdUi() {
+  const btn = $('btn-faceid');
+  if (btn) {
+    const showOnLock =
+      !state.createMode &&
+      $('lock-view') && !$('lock-view').classList.contains('hidden') &&
+      faceIdStatus.enabled && faceIdStatus.available;
+    btn.classList.toggle('hidden', !showOnLock);
+    const label = $('faceid-label');
+    if (label) label.textContent = faceIdStatus.biometryType === 'touch' ? '使用触控 ID 解锁' : '使用面容解锁';
+  }
+
+  const sw = $('s-faceid-toggle');
+  if (sw) {
+    setSwitch(sw, !!faceIdStatus.enabled);
+    sw.classList.toggle('disabled', !faceIdStatus.available);
+  }
+  const hint = $('faceid-hint');
+  if (hint) {
+    if (!faceIdStatus.supported) {
+      hint.textContent = '仅在 iPhone 原生 App 中可用（需设备支持面容 ID 并已录入）。';
+    } else if (!faceIdStatus.available) {
+      hint.textContent =
+        faceIdStatus.errorCode === '3'
+          ? '尚未录入面容：请先在系统「设置 → 面容 ID 与密码」中录入。'
+          : '此设备暂不可用面容解锁（可能未设置锁屏密码）。';
+    } else if (faceIdStatus.enabled) {
+      hint.textContent = `已开启：锁屏时可以用${faceIdLabel()}快速解锁保险库。`;
+    } else {
+      hint.textContent = '开启后，锁屏时刷一下脸即可解锁保险库，主密码仍可随时使用。';
+    }
+  }
+  const confirm = $('faceid-confirm');
+  if (confirm) confirm.classList.toggle('hidden', !(faceIdConfirmOpen && !faceIdStatus.enabled));
+}
+
+async function handleFaceIdUnlock() {
+  const btn = $('btn-faceid');
+  if (!btn || btn.disabled) return;
+  const errorBox = $('lock-error');
+  hide(errorBox);
+  btn.disabled = true;
+  btn.classList.add('loading');
+  try {
+    const res = await call(api.biometricUnlock);
+    if (res && res.canceled) return;
+    playSound('unlock');
+    await playUnlockAnimation();
+    await enterApp();
+  } catch (err) {
+    errorBox.textContent = err.message;
+    show(errorBox);
+    shakeLockCard();
+  } finally {
+    btn.disabled = false;
+    btn.classList.remove('loading');
+  }
+}
+
+async function handleFaceIdEnable() {
+  const input = $('s-faceid-pw');
+  const pw = input.value;
+  if (!pw) {
+    toast('请输入当前主密码');
+    input.focus();
+    return;
+  }
+  const btn = $('btn-faceid-enable');
+  btn.disabled = true;
+  try {
+    await call(api.biometricEnable, pw);
+    state.settings.biometric = true;
+    faceIdStatus.enabled = true;
+    faceIdConfirmOpen = false;
+    input.value = '';
+    await refreshFaceIdStatus();
+    toast(`${faceIdLabel()}解锁已开启`);
+  } catch (err) {
+    toast(err.message);
+    input.select();
+  } finally {
+    btn.disabled = false;
+  }
+}
+
 async function initLockView() {
   const status = await call(api.status);
 
@@ -402,6 +510,7 @@ async function initLockView() {
   hide($('lock-error'));
   $('master-password').value = '';
   $('master-confirm').value = '';
+  await refreshFaceIdStatus();
   $('master-password').focus();
 }
 
@@ -495,6 +604,7 @@ function showLockView(reason) {
   document.documentElement.classList.remove('kb-open');
   $('lock-view').style.setProperty('--kb-lift', '0px');
   $('lock-view').style.setProperty('--kb-scale', '1');
+  refreshFaceIdStatus();
   setTimeout(() => $('master-password').focus(), 50);
 }
 
@@ -507,9 +617,11 @@ async function enterApp() {
     Array.isArray(data.categories) && data.categories.length
       ? data.categories
       : FALLBACK_CATEGORIES.map((c) => ({ ...c }));
+  state.mailAccounts = Array.isArray(data.mailAccounts) ? data.mailAccounts : [];
   state.settings = { glassAlpha: 0.55, ...(data.settings || {}) };
   state.filter = 'all';
   state.query = '';
+  state.editingCategoryId = null;
   $('search').value = '';
 
   applyGlassAlpha(state.settings.glassAlpha);
@@ -525,6 +637,7 @@ async function enterApp() {
   renderCounts();
   renderList();
   syncSettingsControls();
+  refreshFaceIdStatus();
 
   // 手机竖屏：解锁后停在列表页，不要自动滑出详情
   const narrow = window.matchMedia && window.matchMedia('(max-width: 640px)').matches;
@@ -550,8 +663,48 @@ function renderCategories() {
 
   state.categories.forEach((cat, index) => {
     const row = document.createElement('div');
-    row.className = 'cat-row';
+    row.className = 'cat-row' + (state.editingCategoryId === cat.id ? ' editing' : '');
     row.style.animationDelay = `${index * 26}ms`;
+
+    // 正在重命名：整行变成输入框 + 确认按钮
+    if (state.editingCategoryId === cat.id) {
+      const input = document.createElement('input');
+      input.type = 'text';
+      input.className = 'cat-edit-input';
+      input.maxLength = 12;
+      input.value = cat.name;
+      input.setAttribute('aria-label', '分类名称');
+
+      const ok = document.createElement('button');
+      ok.type = 'button';
+      ok.className = 'cat-edit-ok';
+      ok.title = '保存名称';
+      ok.textContent = '✓';
+      ok.addEventListener('click', () => commitCategoryEdit(cat.id, input.value));
+
+      input.addEventListener('keydown', (event) => {
+        if (event.key === 'Enter') {
+          event.preventDefault();
+          commitCategoryEdit(cat.id, input.value);
+        } else if (event.key === 'Escape') {
+          event.preventDefault();
+          cancelCategoryEdit();
+        }
+      });
+      input.addEventListener('blur', () => {
+        setTimeout(() => {
+          if (state.editingCategoryId === cat.id) commitCategoryEdit(cat.id, input.value);
+        }, 140);
+      });
+
+      row.append(input, ok);
+      list.appendChild(row);
+      setTimeout(() => {
+        input.focus();
+        input.select();
+      }, 0);
+      return;
+    }
 
     const btn = document.createElement('button');
     btn.type = 'button';
@@ -568,21 +721,71 @@ function renderCategories() {
 
     btn.append(label, count);
 
+    const edit = document.createElement('button');
+    edit.type = 'button';
+    edit.className = 'cat-edit';
+    edit.title = '重命名这个分类';
+    edit.setAttribute('aria-label', `重命名分类 ${cat.name}`);
+    edit.innerHTML =
+      '<svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+      '<path d="M11.1 2.6 L13.4 4.9 L5.6 12.7 L2.6 13.4 L3.3 10.4 Z"/></svg>';
+    edit.addEventListener('click', (event) => {
+      event.stopPropagation();
+      startEditCategory(cat.id);
+    });
+
     const remove = document.createElement('button');
     remove.type = 'button';
     remove.className = 'cat-remove';
     remove.title = '删除这个分类';
+    remove.setAttribute('aria-label', `删除分类 ${cat.name}`);
     remove.textContent = '×';
     remove.addEventListener('click', (event) => {
       event.stopPropagation();
       handleRemoveCategory(cat);
     });
 
-    row.append(btn, remove);
+    row.append(btn, edit, remove);
     list.appendChild(row);
   });
 
   updateNavActive();
+}
+
+function startEditCategory(id) {
+  state.editingCategoryId = id;
+  renderCategories();
+}
+
+function cancelCategoryEdit() {
+  state.editingCategoryId = null;
+  renderCategories();
+}
+
+async function commitCategoryEdit(id, rawName) {
+  if (state.editingCategoryId !== id) return;
+  state.editingCategoryId = null;
+  const cat = state.categories.find((c) => c.id === id);
+  const name = String(rawName || '').trim().slice(0, 12);
+  if (!cat || !name || name === cat.name) {
+    renderCategories();
+    return;
+  }
+  try {
+    const saved = await call(api.renameCategory, id, name);
+    cat.name = saved.name;
+    renderCategories();
+    renderCategoryOptions();
+    renderList();
+    if (state.view === 'detail' && state.selectedId) {
+      const entry = state.entries.find((e) => e.id === state.selectedId);
+      if (entry) renderDetail(entry);
+    }
+    toast(`分类已改名为「${saved.name}」`);
+  } catch (err) {
+    toast(err.message);
+    renderCategories();
+  }
 }
 
 function renderCategoryOptions() {
@@ -621,7 +824,7 @@ async function submitCategory() {
 
   try {
     const cat = await call(api.addCategory, name);
-    state.categories.push(cat);
+    if (!state.categories.some((c) => c.id === cat.id)) state.categories.push(cat);
     hide($('category-input-wrap'));
     renderCategories();
     renderCategoryOptions();
@@ -635,14 +838,27 @@ async function submitCategory() {
 
 async function handleRemoveCategory(cat) {
   try {
-    await call(api.removeCategory, cat.id);
+    const res = await call(api.removeCategory, cat.id);
     state.categories = state.categories.filter((c) => c.id !== cat.id);
+    // 被删分类下的记录在后台已归到兜底分类，这里同步本地状态
+    const fallback = (res && res.movedTo) || (state.categories.some((c) => c.id === 'other') ? 'other' : state.categories[0]?.id || 'other');
+    state.entries.forEach((e) => {
+      if (e.category === cat.id) e.category = fallback;
+    });
     if (state.filter === cat.id) state.filter = 'all';
     renderCategories();
     renderCategoryOptions();
     renderCounts();
     renderList();
-    toast(`已删除分类「${cat.name}」`);
+    if (state.view === 'detail' && state.selectedId) {
+      const entry = state.entries.find((e) => e.id === state.selectedId);
+      if (entry) renderDetail(entry);
+    }
+    toast(
+      res && res.moved > 0
+        ? `已删除分类「${cat.name}」，${res.moved} 条记录已移到「${categoryName(fallback)}」`
+        : `已删除分类「${cat.name}」`
+    );
   } catch (err) {
     toast(err.message);
   }
@@ -800,107 +1016,162 @@ function selectEntry(id) {
   syncMobileView();
 }
 
-function makeFieldRow({ label, value, mono = false, secret = false, multiline = false }) {
-  const row = document.createElement('div');
-  row.className = 'field-row';
+/* ---------- 详情页：玻璃卡片式布局 ---------- */
 
-  const labelEl = document.createElement('div');
-  labelEl.className = 'field-label';
-  labelEl.textContent = label;
-
-  const valueEl = document.createElement('div');
-  valueEl.className = 'field-value' + (mono ? ' mono' : '');
-
-  const actions = document.createElement('div');
-  actions.className = 'field-actions';
-
-  const real = value || '';
-  let revealed = false;
-
-  const mask = (text) => '•'.repeat(Math.min(Math.max(text.length, 8), 24));
-
-  if (!real) {
-    valueEl.textContent = '—';
-    valueEl.style.color = '#98A0AC';
-  } else if (secret) {
-    valueEl.textContent = mask(real);
-    const toggle = document.createElement('button');
-    toggle.type = 'button';
-    toggle.className = 'mini-btn';
-    toggle.textContent = '显示';
-    toggle.addEventListener('click', () => {
-      revealed = !revealed;
-      valueEl.textContent = revealed ? real : mask(real);
-      toggle.textContent = revealed ? '隐藏' : '显示';
-      if (revealed && effects.reveal) {
-        valueEl.classList.remove('pw-reveal');
-        void valueEl.offsetWidth; // 强制重排，让动画能重新触发
-        valueEl.classList.add('pw-reveal');
-      }
-      playSound(revealed ? 'on' : 'off');
-    });
-    actions.appendChild(toggle);
-  } else {
-    valueEl.textContent = real;
-    if (multiline) valueEl.style.whiteSpace = 'pre-wrap';
+async function copyFieldValue(value, okMessage) {
+  try {
+    await call(api.copy, value);
+    playSound('copy');
+    toast(okMessage || '已复制');
+  } catch {
+    toast('复制失败');
   }
+}
 
-  if (real) {
-    const copyBtn = document.createElement('button');
-    copyBtn.type = 'button';
-    copyBtn.className = 'mini-btn';
-    copyBtn.textContent = '复制';
-    copyBtn.addEventListener('click', async () => {
-      try {
-        const res = await call(api.copy, real);
-        const seconds = res?.seconds;
-        playSound('copy');
-        toast(seconds > 0 ? `已复制，${seconds} 秒后自动清空剪贴板` : '已复制');
-      } catch {
-        toast('复制失败');
-      }
-    });
-    actions.appendChild(copyBtn);
-  }
+function makeDetailCard(label) {
+  const card = document.createElement('section');
+  card.className = 'detail-card';
+  const head = document.createElement('div');
+  head.className = 'detail-card-head';
+  const title = document.createElement('span');
+  title.className = 'detail-card-label';
+  title.textContent = label;
+  const tools = document.createElement('div');
+  tools.className = 'detail-card-tools';
+  head.append(title, tools);
+  card.appendChild(head);
+  return { card, tools, head };
+}
 
-  row.append(labelEl, valueEl, actions);
-  return row;
+function makeMiniBtn(text, onClick, extraClass) {
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.className = 'mini-btn' + (extraClass ? ' ' + extraClass : '');
+  btn.textContent = text;
+  btn.addEventListener('click', onClick);
+  return btn;
 }
 
 function renderDetail(entry) {
   setAvatar($('d-avatar'), entry.title);
   $('d-title').textContent = entry.title || '(无标题)';
   $('d-subtitle').textContent = categoryName(entry.category);
+  const updatedEl = $('d-updated');
+  if (updatedEl) {
+    const t = entry.updatedAt || entry.createdAt;
+    updatedEl.textContent = t ? `更新于 ${formatTime(t)}` : '';
+  }
+
+  /* 快捷操作条：一眼就能复制 / 编辑 */
+  const quick = $('detail-quick');
+  if (quick) {
+    quick.textContent = '';
+    const addChip = (text, onClick, primary) => {
+      const chip = document.createElement('button');
+      chip.type = 'button';
+      chip.className = 'quick-chip' + (primary ? ' primary' : '');
+      chip.textContent = text;
+      chip.addEventListener('click', onClick);
+      quick.appendChild(chip);
+    };
+    if (entry.username) addChip('复制账号', () => copyFieldValue(entry.username, '账号已复制'), true);
+    if (entry.password) addChip('复制密码', () => copyFieldValue(entry.password, '密码已复制'), true);
+    if (entry.url) addChip('复制网址', () => copyFieldValue(entry.url, '网址已复制'));
+    addChip('编辑记录', () => openEditor(entry));
+    quick.classList.toggle('hidden', quick.children.length === 0);
+  }
 
   const body = $('detail-body');
   body.textContent = '';
 
-  if (entry.username) {
-    body.appendChild(makeFieldRow({ label: '账号', value: entry.username }));
-  }
-  if (entry.password) {
-    body.appendChild(
-      makeFieldRow({ label: '密码', value: entry.password, mono: true, secret: true })
-    );
-  }
-  if (entry.url) {
-    body.appendChild(makeFieldRow({ label: '网址', value: entry.url }));
-  }
-  if (entry.notes) {
-    body.appendChild(makeFieldRow({ label: '备注', value: entry.notes, multiline: true }));
-  }
-  if (!entry.username && !entry.password && !entry.url && !entry.notes) {
-    body.appendChild(makeFieldRow({ label: '内容', value: '' }));
-  }
+  /** 一个字段 = 一张独立玻璃卡：标题 + 右上角操作 + 值（空字段给出「未填写 / 添加」） */
+  const addFieldCard = ({ label, value, mono = false, secret = false, multiline = false }) => {
+    const { card, tools } = makeDetailCard(label);
+    const val = document.createElement('div');
+    val.className = 'detail-card-value' + (mono ? ' mono' : '') + (multiline ? ' multiline' : '');
 
-  const meta = document.createElement('div');
-  meta.className = 'detail-meta';
-  const created = document.createElement('span');
-  created.textContent = `创建于 ${formatTime(entry.createdAt)}`;
-  const updated = document.createElement('span');
-  updated.textContent = `更新于 ${formatTime(entry.updatedAt)}`;
-  meta.append(created, updated);
-  body.appendChild(meta);
+    if (!value) {
+      val.classList.add('is-empty');
+      val.textContent = '未填写';
+      tools.appendChild(makeMiniBtn('添加', () => openEditor(entry), 'mini-btn-soft'));
+      card.appendChild(val);
+      body.appendChild(card);
+      return;
+    }
+
+    if (secret) {
+      const mask = (text) => '•'.repeat(Math.min(Math.max(text.length, 8), 24));
+      let revealed = false;
+      val.textContent = mask(value);
+
+      const toggle = makeMiniBtn('显示', () => {
+        revealed = !revealed;
+        val.textContent = revealed ? value : mask(value);
+        toggle.textContent = revealed ? '隐藏' : '显示';
+        if (revealed && effects.reveal) {
+          val.classList.remove('pw-reveal');
+          void val.offsetWidth; // 强制重排，让动画能重新触发
+          val.classList.add('pw-reveal');
+        }
+        playSound(revealed ? 'on' : 'off');
+      });
+      const copy = makeMiniBtn('复制', () => copyFieldValue(value, '密码已复制'));
+      tools.append(toggle, copy);
+      card.appendChild(val);
+
+      // 密码强度条：让详情页信息更完整
+      const st = estimateStrength(value);
+      const strength = document.createElement('div');
+      strength.className = 'detail-strength';
+      const track = document.createElement('div');
+      track.className = 'detail-strength-track';
+      const fill = document.createElement('div');
+      fill.className = 'detail-strength-fill';
+      fill.style.width = `${(st.level / 5) * 100}%`;
+      if (st.level) fill.style.background = STRENGTH_COLORS[st.level];
+      track.appendChild(fill);
+      const lab = document.createElement('span');
+      lab.className = 'detail-strength-label';
+      lab.textContent = `密码强度：${st.label || '—'}`;
+      if (st.level) lab.style.color = STRENGTH_COLORS[st.level];
+      strength.append(track, lab);
+      card.appendChild(strength);
+      body.appendChild(card);
+      return;
+    }
+
+    val.textContent = value;
+    const okMsg = label === '账号' ? '账号已复制' : label === '网址' ? '网址已复制' : '已复制';
+    tools.appendChild(makeMiniBtn('复制', () => copyFieldValue(value, okMsg)));
+    card.appendChild(val);
+    body.appendChild(card);
+  };
+
+  addFieldCard({ label: '账号', value: entry.username });
+  addFieldCard({ label: '密码', value: entry.password, mono: true, secret: true });
+  addFieldCard({ label: '网址', value: entry.url });
+  addFieldCard({ label: '备注', value: entry.notes, multiline: true });
+
+  /* 详细信息卡：分类 + 时间 */
+  const info = makeDetailCard('详细信息');
+  const rows = [
+    ['分类', categoryName(entry.category)],
+    ['创建时间', formatTime(entry.createdAt)],
+    ['更新时间', formatTime(entry.updatedAt)]
+  ];
+  rows.forEach(([k, v]) => {
+    const row = document.createElement('div');
+    row.className = 'detail-info-row';
+    const key = document.createElement('span');
+    key.className = 'detail-info-key';
+    key.textContent = k;
+    const val = document.createElement('span');
+    val.className = 'detail-info-val';
+    val.textContent = v;
+    row.append(key, val);
+    info.card.appendChild(row);
+  });
+  body.appendChild(info.card);
 
   state.deleteArmed = false;
   $('btn-delete').textContent = '删除';
@@ -915,8 +1186,10 @@ async function openEditor(entry) {
 
   $('editor-title').textContent = entry ? '编辑记录' : '新建记录';
   $('f-title').value = entry?.title || '';
-  $('f-category').value =
-    entry?.category || state.categories[0]?.id || 'other';
+  const defaultCat = state.categories.some((c) => c.id === 'other')
+    ? 'other'
+    : state.categories[0]?.id || 'other';
+  $('f-category').value = entry?.category || defaultCat;
   $('f-username').value = entry?.username || '';
   $('f-password').value = entry?.password || '';
   $('f-url').value = entry?.url || '';
@@ -1086,14 +1359,22 @@ function setSettingsSection(name) {
   foot.classList.toggle('hidden', footIds.length === 0);
 }
 
+/* 抽屉关闭后的收尾定时器：用同一个令牌管理，快速开合时不会互相打架 */
+let drawerCloseTimer = 0;
+
 function openSettings() {
+  clearTimeout(drawerCloseTimer);
   closeMailDrawer();
   setSettingsSection('home'); // 每次打开回到设置首页（分类卡片列表）
   syncSettingsControls();
+  refreshFaceIdStatus();
   show($('drawer-scrim'));
-  $('settings-drawer').classList.add('open');
-  $('settings-drawer').setAttribute('aria-hidden', 'false');
-  requestAnimationFrame(() => $('drawer-scrim').classList.add('open'));
+  const drawer = $('settings-drawer');
+  drawer.classList.add('open');
+  drawer.setAttribute('aria-hidden', 'false');
+  requestAnimationFrame(() => {
+    if (drawer.classList.contains('open')) $('drawer-scrim').classList.add('open');
+  });
 
   document.querySelectorAll('.nav-item').forEach((n) => n.classList.remove('active'));
   $('btn-settings').classList.add('active');
@@ -1112,14 +1393,17 @@ function closeSettings() {
   const anyOpen = $('mail-drawer').classList.contains('open');
   if (!anyOpen) $('drawer-scrim').classList.remove('open');
 
-  setTimeout(() => {
+  clearTimeout(drawerCloseTimer);
+  drawerCloseTimer = setTimeout(() => {
     if (
-      !drawer.classList.contains('open') &&
-      !$('mail-drawer').classList.contains('open')
+      $('settings-drawer').classList.contains('open') ||
+      $('mail-drawer').classList.contains('open')
     ) {
-      hide($('drawer-scrim'));
-      setActiveTab('list');
+      return;
     }
+    hide($('drawer-scrim'));
+    // 锁屏时不要动底部导航栏的高亮
+    if (!$('app-view').classList.contains('hidden')) setActiveTab('list');
   }, 340);
 }
 
@@ -1221,6 +1505,51 @@ function isEmailText(text) {
   return typeof text === 'string' && EMAIL_RE.test(text.trim());
 }
 
+/* 市面上常见邮箱服务：国内外都有，选一个就能带出图标和名字；最后一个是自定义 */
+const MAIL_PROVIDERS = [
+  { id: 'gmail', name: 'Gmail', color: '#EA4335', glyph: 'M', domains: ['gmail.com', 'googlemail.com'] },
+  { id: 'outlook', name: 'Outlook', color: '#0F6CBD', glyph: 'O', domains: ['outlook.com', 'hotmail.com', 'live.com', 'msn.com'] },
+  { id: 'icloud', name: 'iCloud', color: '#3693F3', glyph: 'iC', domains: ['icloud.com', 'me.com', 'mac.com'] },
+  { id: 'yahoo', name: 'Yahoo', color: '#6001D2', glyph: 'Y!', domains: ['yahoo.com', 'yahoo.co.jp', 'ymail.com'] },
+  { id: 'proton', name: 'Proton', color: '#6D4AFF', glyph: 'P', domains: ['proton.me', 'protonmail.com'] },
+  { id: 'zoho', name: 'Zoho', color: '#E42527', glyph: 'Z', domains: ['zoho.com', 'zohomail.com'] },
+  { id: 'gmx', name: 'GMX', color: '#1C4A8A', glyph: 'G', domains: ['gmx.com', 'gmx.net'] },
+  { id: 'qq', name: 'QQ 邮箱', color: '#12B7F5', glyph: 'QQ', domains: ['qq.com', 'vip.qq.com', 'foxmail.com'] },
+  { id: '163', name: '网易163', color: '#D9271E', glyph: '163', domains: ['163.com'] },
+  { id: '126', name: '网易126', color: '#D9271E', glyph: '126', domains: ['126.com'] },
+  { id: 'yeah', name: '网易Yeah', color: '#E0562A', glyph: 'Y', domains: ['yeah.net'] },
+  { id: 'sina', name: '新浪', color: '#E6162D', glyph: 'S', domains: ['sina.com', 'sina.cn', 'vip.sina.com'] },
+  { id: 'sohu', name: '搜狐', color: '#E4572E', glyph: 'S', domains: ['sohu.com'] },
+  { id: 'aliyun', name: '阿里邮箱', color: '#FF6A00', glyph: 'A', domains: ['aliyun.com', 'alibaba.com', 'alimail.com'] },
+  { id: 'exmail', name: '腾讯企业邮', color: '#1E6FFF', glyph: '企', domains: ['exmail.qq.com'] },
+  { id: '139', name: '139邮箱', color: '#1B7FD4', glyph: '139', domains: ['139.com'] },
+  { id: '189', name: '189邮箱', color: '#2B7BD1', glyph: '189', domains: ['189.cn'] },
+  { id: 'custom', name: '自定义', color: '#6B7280', glyph: '＋', domains: [] }
+];
+
+function providerById(id) {
+  return MAIL_PROVIDERS.find((p) => p.id === id) || MAIL_PROVIDERS[MAIL_PROVIDERS.length - 1];
+}
+
+function providerForEmail(email) {
+  const m = String(email || '').trim().toLowerCase().match(/@([^@\s]+)$/);
+  if (!m) return null;
+  const domain = m[1];
+  return MAIL_PROVIDERS.find((p) => p.domains.includes(domain)) || null;
+}
+
+/** 品牌图标：彩色圆角方块 + 白色字母标识 */
+function makeProviderBadge(provider, size) {
+  const badge = document.createElement('span');
+  badge.className = 'mail-badge' + (size === 'sm' ? ' sm' : '');
+  badge.style.background = provider.color;
+  const g = document.createElement('span');
+  g.className = 'mail-badge-glyph' + (provider.glyph.length > 1 ? ' long' : '');
+  g.textContent = provider.glyph;
+  badge.appendChild(g);
+  return badge;
+}
+
 /** 找出所有和邮箱相关的条目 */
 function mailEntries() {
   return state.entries.filter((e) => {
@@ -1236,13 +1565,163 @@ function emailOf(entry) {
   return m ? m[0] : '';
 }
 
+/* ---------- 邮箱编辑器（抽屉内的二级面板） ---------- */
+
+let mailEditingId = null;
+let mailSelectedProvider = 'custom';
+let mailProviderTouched = false;
+let mailDeleteArmed = false;
+
+function renderProviderGrid() {
+  const grid = $('mail-provider-grid');
+  if (!grid) return;
+  grid.textContent = '';
+  MAIL_PROVIDERS.forEach((p) => {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'mail-provider' + (p.id === mailSelectedProvider ? ' selected' : '');
+    btn.dataset.provider = p.id;
+    btn.append(makeProviderBadge(p));
+    const name = document.createElement('span');
+    name.className = 'mail-provider-name';
+    name.textContent = p.name;
+    btn.appendChild(name);
+    btn.addEventListener('click', () => {
+      mailSelectedProvider = p.id;
+      mailProviderTouched = true;
+      renderProviderGrid();
+      const emailInput = $('m-email');
+      if (emailInput && p.domains.length && !emailInput.value.trim()) {
+        emailInput.placeholder = `name@${p.domains[0]}`;
+      }
+    });
+    grid.appendChild(btn);
+  });
+}
+
+function openMailEditor(account) {
+  mailEditingId = account ? account.id : null;
+  mailDeleteArmed = false;
+  const email = account?.email || '';
+  const guessed = providerForEmail(email);
+  mailSelectedProvider = account?.provider || (guessed ? guessed.id : 'custom');
+  mailProviderTouched = !!account;
+
+  $('mail-editor-title').textContent = account ? '编辑邮箱账号' : '添加邮箱账号';
+  $('m-email').value = email;
+  $('m-label').value = account?.label || '';
+  $('m-password').value = account?.password || '';
+  $('m-password').type = 'password';
+  const revealBtn = document.querySelector('[data-reveal="m-password"]');
+  if (revealBtn) revealBtn.textContent = '显示';
+  hide($('mail-form-error'));
+  renderProviderGrid();
+
+  const del = $('btn-mail-delete');
+  del.classList.toggle('hidden', !account);
+  del.textContent = '删除账号';
+
+  const save = $('btn-mail-save');
+  save.textContent = account ? '保存修改' : '保存账号';
+
+  show($('mail-editor'));
+  $('mail-drawer').classList.add('editing');
+  const bodyEl = $('mail-editor-body');
+  if (bodyEl) bodyEl.scrollTop = 0;
+  // 不自动聚焦邮箱输入框：否则页面会立刻滚到表单位置，把顶部的邮箱品牌选择挡住
+}
+
+function closeMailEditor() {
+  hide($('mail-editor'));
+  $('mail-drawer').classList.remove('editing');
+  mailEditingId = null;
+}
+
+async function handleMailSave() {
+  const email = $('m-email').value.trim();
+  const label = $('m-label').value.trim();
+  const password = $('m-password').value;
+  const errBox = $('mail-form-error');
+  const fail = (msg) => {
+    errBox.textContent = msg;
+    show(errBox);
+  };
+  hide(errBox);
+
+  if (!email) return fail('请输入邮箱地址');
+  if (!/^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$/.test(email)) {
+    return fail('邮箱地址格式不正确');
+  }
+
+  const p = providerById(mailSelectedProvider);
+  const payload = {
+    id: mailEditingId || undefined,
+    provider: p.id,
+    providerName: p.id === 'custom' ? '自定义邮箱' : p.name,
+    email,
+    label,
+    password
+  };
+
+  const saveBtn = $('btn-mail-save');
+  saveBtn.disabled = true;
+  try {
+    await call(api.saveMailAccount, payload);
+    const data = await call(api.getData);
+    state.mailAccounts = data.mailAccounts || [];
+    const wasEditing = !!mailEditingId;
+    closeMailEditor();
+    renderMailList();
+    toast(wasEditing ? '邮箱账号已更新' : '已添加邮箱账号');
+  } catch (err) {
+    fail(err.message);
+  } finally {
+    saveBtn.disabled = false;
+  }
+}
+
+async function handleMailDelete() {
+  if (!mailEditingId) return;
+  const btn = $('btn-mail-delete');
+  if (!mailDeleteArmed) {
+    mailDeleteArmed = true;
+    btn.textContent = '再点一次确认删除';
+    return;
+  }
+  try {
+    await call(api.deleteMailAccount, mailEditingId);
+    const data = await call(api.getData);
+    state.mailAccounts = data.mailAccounts || [];
+    closeMailEditor();
+    renderMailList();
+    toast('已删除邮箱账号');
+  } catch (err) {
+    toast(err.message);
+  }
+}
+
+/* ---------- 邮箱列表 ---------- */
+
 function renderMailList() {
   const body = $('mail-body');
   body.textContent = '';
-  const items = mailEntries();
-  $('mail-sub').textContent = `${items.length} 个邮箱账号`;
+  const accounts = state.mailAccounts || [];
+  const manualEmails = new Set(accounts.map((a) => String(a.email || '').toLowerCase()));
+  const auto = mailEntries().filter((e) => !manualEmails.has(emailOf(e).toLowerCase()));
+  $('mail-sub').textContent = `${accounts.length} 个邮箱账号`;
 
-  if (items.length === 0) {
+  // 顶部添加按钮
+  const addBtn = document.createElement('button');
+  addBtn.type = 'button';
+  addBtn.className = 'mail-add-btn';
+  addBtn.id = 'btn-mail-add';
+  addBtn.innerHTML =
+    '<svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M8 3v10M3 8h10"/></svg>' +
+    '<span>添加邮箱账号</span>';
+  addBtn.addEventListener('click', () => openMailEditor(null));
+  body.appendChild(addBtn);
+
+  if (accounts.length === 0 && auto.length === 0) {
     const empty = document.createElement('div');
     empty.className = 'mail-empty';
     empty.innerHTML =
@@ -1250,84 +1729,129 @@ function renderMailList() {
       '<rect x="8" y="16" width="32" height="18" rx="3" fill="none" stroke="currentColor" stroke-width="2"/>' +
       '<path d="M10 18 L24 28 L38 18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>' +
       '</svg>' +
-      '<div>没有找到邮箱账号。<br>新建记录时把邮箱填进「账号」或「备注」字段，<br>就会自动出现在这里。</div>';
+      '<div>还没有邮箱账号。<br>点上面的「添加邮箱账号」，选一个常用邮箱品牌，<br>填写邮箱地址就能加密存进保险库。</div>';
     body.appendChild(empty);
     return;
   }
 
-  const list = document.createElement('div');
-  list.className = 'mail-list';
+  if (accounts.length > 0) {
+    const list = document.createElement('div');
+    list.className = 'mail-list';
+    accounts.forEach((acc, index) => {
+      const p = providerById(acc.provider);
+      const row = document.createElement('div');
+      row.className = 'mail-item';
+      row.style.animationDelay = `${Math.min(index, 14) * 28}ms`;
 
-  items.forEach((entry, index) => {
-    const email = emailOf(entry);
+      const main = document.createElement('button');
+      main.type = 'button';
+      main.className = 'mail-main';
+      main.title = '编辑这个邮箱账号';
+      main.appendChild(makeProviderBadge(p, 'sm'));
 
-    const row = document.createElement('div');
-    row.className = 'mail-item';
-    row.style.animationDelay = `${Math.min(index, 14) * 28}ms`;
+      const meta = document.createElement('span');
+      meta.className = 'mail-meta';
+      const title = document.createElement('span');
+      title.className = 'mail-title';
+      title.textContent = acc.label || acc.providerName || acc.email;
+      const emailEl = document.createElement('span');
+      emailEl.className = 'mail-email';
+      emailEl.textContent = acc.email;
+      const tag = document.createElement('span');
+      tag.className = 'mail-tag';
+      tag.textContent = p.id === 'custom' ? '自定义邮箱' : p.name;
+      meta.append(title, emailEl, tag);
+      main.appendChild(meta);
+      main.addEventListener('click', () => openMailEditor(acc));
 
-    const avatar = document.createElement('div');
-    avatar.className = 'avatar';
-    setAvatar(avatar, entry.title || email);
-
-    const meta = document.createElement('div');
-    meta.className = 'mail-meta';
-
-    const title = document.createElement('div');
-    title.className = 'mail-title';
-    title.textContent = entry.title || '(无标题)';
-
-    const emailEl = document.createElement('div');
-    emailEl.className = 'mail-email';
-    emailEl.textContent = email;
-
-    meta.append(title, emailEl);
-
-    const actions = document.createElement('div');
-    actions.className = 'mail-actions';
-
-    const copyEmail = document.createElement('button');
-    copyEmail.type = 'button';
-    copyEmail.className = 'mini-btn';
-    copyEmail.textContent = '邮箱';
-    copyEmail.addEventListener('click', async () => {
-      try {
-        const res = await call(api.copy, email);
-        toast(res?.seconds > 0 ? '邮箱已复制' : '邮箱已复制');
-      } catch {
-        toast('复制失败');
+      const actions = document.createElement('div');
+      actions.className = 'mail-actions';
+      actions.appendChild(makeMiniBtn('邮箱', () => copyFieldValue(acc.email, '邮箱已复制')));
+      const passBtn = makeMiniBtn('密码', () => {
+        if (!acc.password) return;
+        copyFieldValue(acc.password, '密码已复制');
+      });
+      if (!acc.password) {
+        passBtn.disabled = true;
+        passBtn.classList.add('is-disabled');
       }
-    });
+      actions.appendChild(passBtn);
 
-    const copyPass = document.createElement('button');
-    copyPass.type = 'button';
-    copyPass.className = 'mini-btn';
-    copyPass.textContent = entry.password ? '密码' : '—';
-    copyPass.disabled = !entry.password;
-    copyPass.addEventListener('click', async () => {
-      if (!entry.password) return;
-      try {
-        const res = await call(api.copy, entry.password);
-        toast(res?.seconds > 0 ? '密码已复制' : '密码已复制');
-      } catch {
-        toast('复制失败');
+      row.append(main, actions);
+      list.appendChild(row);
+    });
+    body.appendChild(list);
+  }
+
+  if (auto.length > 0) {
+    const heading = document.createElement('div');
+    heading.className = 'mail-section-title';
+    heading.textContent = accounts.length > 0 ? '记录中的邮箱' : '来自保险库记录的邮箱';
+    body.appendChild(heading);
+
+    const list = document.createElement('div');
+    list.className = 'mail-list';
+    auto.forEach((entry, index) => {
+      const email = emailOf(entry);
+      const row = document.createElement('div');
+      row.className = 'mail-item';
+      row.style.animationDelay = `${Math.min(index, 14) * 28}ms`;
+
+      const main = document.createElement('button');
+      main.type = 'button';
+      main.className = 'mail-main';
+      main.title = '查看这条记录';
+      const avatar = document.createElement('div');
+      avatar.className = 'avatar';
+      setAvatar(avatar, entry.title || email);
+      const meta = document.createElement('span');
+      meta.className = 'mail-meta';
+      const title = document.createElement('span');
+      title.className = 'mail-title';
+      title.textContent = entry.title || '(无标题)';
+      const emailEl = document.createElement('span');
+      emailEl.className = 'mail-email';
+      emailEl.textContent = email;
+      meta.append(title, emailEl);
+      main.append(avatar, meta);
+      main.addEventListener('click', () => {
+        closeMailDrawer();
+        selectEntry(entry.id);
+      });
+
+      const actions = document.createElement('div');
+      actions.className = 'mail-actions';
+      actions.appendChild(makeMiniBtn('邮箱', () => copyFieldValue(email, '邮箱已复制')));
+      const passBtn = makeMiniBtn('密码', () => {
+        if (!entry.password) return;
+        copyFieldValue(entry.password, '密码已复制');
+      });
+      if (!entry.password) {
+        passBtn.disabled = true;
+        passBtn.classList.add('is-disabled');
       }
+      actions.appendChild(passBtn);
+
+      row.append(main, actions);
+      list.appendChild(row);
     });
-
-    actions.append(copyEmail, copyPass);
-    row.append(avatar, meta, actions);
-    list.appendChild(row);
-  });
-
-  body.appendChild(list);
+    body.appendChild(list);
+  }
 }
 
 function openMailDrawer() {
+  clearTimeout(drawerCloseTimer);
   closeSettings();
+  hide($('mail-editor'));
+  mailEditingId = null;
   renderMailList();
   show($('drawer-scrim'));
-  $('mail-drawer').classList.add('open');
-  $('mail-drawer').setAttribute('aria-hidden', 'false');
-  requestAnimationFrame(() => $('drawer-scrim').classList.add('open'));
+  const drawer = $('mail-drawer');
+  drawer.classList.add('open');
+  drawer.setAttribute('aria-hidden', 'false');
+  requestAnimationFrame(() => {
+    if (drawer.classList.contains('open')) $('drawer-scrim').classList.add('open');
+  });
 
   document.querySelectorAll('.nav-item').forEach((n) => n.classList.remove('active'));
   $('btn-mail').classList.add('active');
@@ -1340,19 +1864,23 @@ function closeMailDrawer() {
 
   drawer.classList.remove('open');
   drawer.setAttribute('aria-hidden', 'true');
+  hide($('mail-editor'));
+  mailEditingId = null;
   $('btn-mail').classList.remove('active');
 
   const anyOpen = $('settings-drawer').classList.contains('open');
   if (!anyOpen) $('drawer-scrim').classList.remove('open');
 
-  setTimeout(() => {
+  clearTimeout(drawerCloseTimer);
+  drawerCloseTimer = setTimeout(() => {
     if (
-      !drawer.classList.contains('open') &&
-      !$('settings-drawer').classList.contains('open')
+      $('mail-drawer').classList.contains('open') ||
+      $('settings-drawer').classList.contains('open')
     ) {
-      hide($('drawer-scrim'));
-      setActiveTab('list');
+      return;
     }
+    hide($('drawer-scrim'));
+    if (!$('app-view').classList.contains('hidden')) setActiveTab('list');
   }, 340);
 }
 
@@ -1680,6 +2208,85 @@ async function openWallpaperEngine() {
 
 function bindEvents() {
   $('lock-form').addEventListener('submit', handleLockSubmit);
+
+  const faceBtn = $('btn-faceid');
+  if (faceBtn) faceBtn.addEventListener('click', handleFaceIdUnlock);
+  const faceToggle = $('s-faceid-toggle');
+  if (faceToggle) {
+    faceToggle.addEventListener('click', async () => {
+      if (faceIdStatus.enabled) {
+        try {
+          await call(api.biometricDisable);
+          state.settings.biometric = false;
+          faceIdStatus.enabled = false;
+          faceIdConfirmOpen = false;
+          syncFaceIdUi();
+          toast(`${faceIdLabel()}解锁已关闭`);
+        } catch (err) {
+          toast(err.message);
+        }
+        return;
+      }
+      if (!faceIdStatus.available) {
+        toast(
+          faceIdStatus.supported
+            ? '此设备暂不可用面容解锁，请先在系统设置中录入面容 ID'
+            : '仅在 iPhone 原生 App 中可用'
+        );
+        return;
+      }
+      faceIdConfirmOpen = true;
+      syncFaceIdUi();
+      $('s-faceid-pw').value = '';
+      setTimeout(() => $('s-faceid-pw').focus(), 60);
+    });
+  }
+  const faceEnable = $('btn-faceid-enable');
+  if (faceEnable) faceEnable.addEventListener('click', handleFaceIdEnable);
+  const faceCancel = $('btn-faceid-cancel');
+  if (faceCancel) {
+    faceCancel.addEventListener('click', () => {
+      faceIdConfirmOpen = false;
+      $('s-faceid-pw').value = '';
+      syncFaceIdUi();
+    });
+  }
+  const facePw = $('s-faceid-pw');
+  if (facePw) {
+    facePw.addEventListener('keydown', (event) => {
+      if (event.key === 'Enter') {
+        event.preventDefault();
+        handleFaceIdEnable();
+      }
+    });
+  }
+
+  // 邮箱编辑器
+  const mailBack = $('btn-mail-back');
+  if (mailBack) mailBack.addEventListener('click', closeMailEditor);
+  const mailSave = $('btn-mail-save');
+  if (mailSave) mailSave.addEventListener('click', handleMailSave);
+  const mailDel = $('btn-mail-delete');
+  if (mailDel) mailDel.addEventListener('click', handleMailDelete);
+  const mailEmail = $('m-email');
+  if (mailEmail) {
+    mailEmail.addEventListener('input', () => {
+      if (!mailEmail.value.trim()) mailProviderTouched = false;
+      if (mailProviderTouched && mailSelectedProvider !== 'custom') return;
+      const guess = providerForEmail(mailEmail.value);
+      const next = guess ? guess.id : 'custom';
+      if (next !== mailSelectedProvider) {
+        mailSelectedProvider = next;
+        renderProviderGrid();
+      }
+    });
+    mailEmail.addEventListener('keydown', (event) => {
+      if (event.key === 'Enter') {
+        event.preventDefault();
+        handleMailSave();
+      }
+    });
+  }
 
   document.querySelectorAll('[data-reveal]').forEach((btn) => {
     btn.addEventListener('click', () => {
@@ -2055,7 +2662,7 @@ function mountGlassBeads() {
  */
 function mountDroplets() {
   if (typeof LiquidGlass === 'undefined' || !LiquidGlass.installDroplet) return;
-  const SEL = '.btn, .nav-item, .settings-card, .mini-btn, .settings-back, .tab-item, .drawer-close, .reveal-btn, .switch';
+  const SEL = '.btn, .nav-item, .settings-card, .mini-btn, .settings-back, .tab-item, .drawer-close, .reveal-btn, .switch, .quick-chip, .mail-add-btn, .mail-provider, .faceid-btn';
 
   const attach = (root) => {
     if (!root || root.nodeType !== 1) return;

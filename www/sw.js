@@ -1,7 +1,7 @@
 /* PassVault PWA Service Worker：网络优先 + 离线回退缓存 */
 'use strict';
 
-const CACHE = 'passvault-v2';
+const CACHE = 'passvault-v3';
 const ASSETS = [
   './',
   './index.html',
@@ -11,7 +11,8 @@ const ASSETS = [
   './liquid-glass.js',
   './manifest.json',
   './icons/icon-192.png',
-  './icons/icon-512.png'
+  './icons/icon-512.png',
+  './icons/icon-1024.png'
 ];
 
 self.addEventListener('install', (event) => {

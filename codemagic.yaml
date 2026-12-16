@@ -14,13 +14,20 @@ workflows:
         script: npx cap add ios
       - name: Sync web assets
         script: npx cap sync ios
-      - name: Enable Files app access (Documents)
+      - name: Configure Info.plist (Files access + Face ID)
         script: |
           PLIST=ios/App/App/Info.plist
           for key in UIFileSharingEnabled LSSupportsOpeningDocumentsInPlace; do
             /usr/libexec/PlistBuddy -c "Set :$key true" "$PLIST" 2>/dev/null || \
             /usr/libexec/PlistBuddy -c "Add :$key bool true" "$PLIST"
           done
+          /usr/libexec/PlistBuddy -c "Delete :NSFaceIDUsageDescription" "$PLIST" 2>/dev/null || true
+          /usr/libexec/PlistBuddy -c "Add :NSFaceIDUsageDescription string '面容解锁用于验证你的身份并解锁本地加密的密码库，面容数据不会离开这台设备。'" "$PLIST"
+      - name: Apply app icon
+        script: |
+          ICON=ios/App/App/Assets.xcassets/AppIcon.appiconset/AppIcon-512@2x.png
+          mkdir -p "$(dirname "$ICON")"
+          cp www/icons/icon-1024.png "$ICON"
       - name: Build unsigned app
         script: |
           xcodebuild \

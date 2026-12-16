@@ -82,6 +82,16 @@
           </button>
         </form>
 
+        <button type="button" class="faceid-btn hidden" id="btn-faceid" aria-label="使用面容解锁">
+          <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M4 8.6V6.8A2.8 2.8 0 0 1 6.8 4h1.8M15.4 4h1.8A2.8 2.8 0 0 1 20 6.8v1.8M20 15.4v1.8a2.8 2.8 0 0 1-2.8 2.8h-1.8M8.6 20H6.8A2.8 2.8 0 0 1 4 17.2v-1.8"/>
+            <path d="M9 9.4v1.4M15 9.4v1.4"/>
+            <path d="M12 9.2v4.4a1.3 1.3 0 0 1-.5 1.05"/>
+            <path d="M8.7 15.5c.95 1.2 2.05 1.8 3.3 1.8s2.35-.6 3.3-1.8"/>
+          </svg>
+          <span id="faceid-label">使用面容解锁</span>
+        </button>
+
         <p id="lock-warning" class="lock-warning hidden">
           主密码不会保存在任何地方。忘记它，数据就无法恢复。
         </p>
@@ -179,7 +189,10 @@
               <div class="avatar" id="d-avatar">?</div>
               <div class="detail-title-text">
                 <h2 id="d-title"></h2>
-                <p id="d-subtitle" class="muted"></p>
+                <div class="detail-title-sub">
+                  <span id="d-subtitle" class="detail-cat-pill"></span>
+                  <span id="d-updated" class="detail-updated"></span>
+                </div>
               </div>
             </div>
             <div class="detail-actions">
@@ -188,6 +201,7 @@
             </div>
           </header>
 
+          <div class="detail-quick" id="detail-quick"></div>
           <div class="detail-body" id="detail-body"></div>
         </div>
 
@@ -565,6 +579,34 @@
           <!-- 安全详情 -->
           <div class="settings-page-content" id="page-security">
             <section class="settings-section">
+              <h3>面容解锁</h3>
+              <div class="setting-row">
+                <div class="setting-label">
+                  <span>面容解锁（Face ID）</span>
+                  <small id="faceid-hint">开启后，锁屏时刷一下脸即可解锁保险库。</small>
+                </div>
+                <button type="button" class="switch" id="s-faceid-toggle"
+                        role="switch" aria-checked="false" aria-label="面容解锁">
+                  <span class="switch-knob"></span>
+                </button>
+              </div>
+              <div class="faceid-confirm hidden" id="faceid-confirm">
+                <label for="s-faceid-pw">输入主密码确认开启</label>
+                <div class="input-with-btn">
+                  <input type="password" id="s-faceid-pw" placeholder="当前主密码" autocomplete="off" />
+                  <button type="button" class="reveal-btn" data-reveal="s-faceid-pw">显示</button>
+                </div>
+                <div class="button-row">
+                  <button type="button" class="btn btn-primary btn-xs" id="btn-faceid-enable">验证并开启</button>
+                  <button type="button" class="btn btn-ghost btn-xs" id="btn-faceid-cancel">取消</button>
+                </div>
+              </div>
+              <p class="muted small-text faceid-note">
+                主密码会保存在这台 iPhone 的 Keychain 里，只有通过面容验证后才会取出用于解锁；关闭面容解锁或修改主密码时会自动更新。
+              </p>
+            </section>
+
+            <section class="settings-section">
               <h3>闲置自动锁定</h3>
               <div class="setting-row">
                 <div class="setting-label">
@@ -688,6 +730,50 @@
       <button type="button" class="drawer-close" id="btn-mail-close" title="关闭">×</button>
     </header>
     <div class="drawer-body" id="mail-body"></div>
+
+    <!-- 邮箱编辑器：抽屉内的二级面板（添加 / 编辑邮箱账号） -->
+    <div class="mail-editor hidden" id="mail-editor">
+      <div class="mail-editor-head">
+        <button type="button" class="settings-back" id="btn-mail-back">
+          <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
+            <path d="M10.5 3 L5.5 8 L10.5 13" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+          <span>邮箱</span>
+        </button>
+        <h3 id="mail-editor-title">添加邮箱账号</h3>
+        <span class="settings-page-head-spacer" aria-hidden="true"></span>
+      </div>
+      <div class="mail-editor-body" id="mail-editor-body">
+        <section class="settings-section">
+          <h3>选择邮箱服务</h3>
+          <p class="muted small-text">点选你正在使用的邮箱品牌，图标和名字会自动带出；列表里没有的选「自定义」。</p>
+          <div class="mail-provider-grid" id="mail-provider-grid"></div>
+        </section>
+        <section class="settings-section">
+          <h3>账号信息</h3>
+          <div class="form-group">
+            <label for="m-email">邮箱地址 <span class="req">*</span></label>
+            <input type="email" id="m-email" placeholder="name@example.com" autocomplete="off" autocapitalize="off" spellcheck="false" />
+          </div>
+          <div class="form-group">
+            <label for="m-label">名称 / 备注</label>
+            <input type="text" id="m-label" placeholder="例如：工作邮箱、个人邮箱" maxlength="60" autocomplete="off" />
+          </div>
+          <div class="form-group">
+            <label for="m-password">邮箱密码（可选）</label>
+            <div class="input-with-btn">
+              <input type="password" id="m-password" placeholder="加密保存在保险库里" maxlength="500" autocomplete="off" />
+              <button type="button" class="reveal-btn" data-reveal="m-password">显示</button>
+            </div>
+          </div>
+          <div id="mail-form-error" class="error-box hidden"></div>
+        </section>
+      </div>
+      <div class="mail-editor-foot">
+        <button type="button" class="btn btn-ghost danger-text hidden" id="btn-mail-delete">删除账号</button>
+        <button type="button" class="btn btn-primary" id="btn-mail-save">保存账号</button>
+      </div>
+    </div>
   </aside>
 
   <!-- 壁纸引擎选择器 -->

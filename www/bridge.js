@@ -23,6 +23,59 @@
 
   const PREF_KEY = 'passvault.vault';      // 加密后的保险库
   const SETTINGS_KEY = 'passvault.settings'; // 非敏感界面设置（玻璃透明度等）
+  const BIOMETRIC_SERVER = 'passvault.vault'; // Keychain 里保存主密码用的 server 标识
+
+  // 内置分类：最后一个是兜底分类「自定义」（旧版本叫「其他」）
+  const DEFAULT_CATEGORIES = [
+    { id: 'login', name: '登录' },
+    { id: 'card', name: '银行卡' },
+    { id: 'note', name: '安全笔记' },
+    { id: 'other', name: '自定义' }
+  ];
+
+  function defaultCategories() {
+    return DEFAULT_CATEGORIES.map((c) => ({ ...c }));
+  }
+
+  /**
+   * 保证分类列表完整：
+   *   - 全新保险库 / 旧版本没存分类 → 写入 4 个默认分类
+   *   - 旧版本只存了用户新增的分类（默认分类丢失）→ 补齐默认分类，且只迁移一次（settings.catsInit）
+   *   - 旧的「其他」统一改名成「自定义」
+   * 返回 true 表示数据被改动，调用方需要落盘。
+   */
+  function ensureCategories(db) {
+    let changed = false;
+    if (!db.settings || typeof db.settings !== 'object') {
+      db.settings = {};
+      changed = true;
+    }
+    if (!Array.isArray(db.categories)) {
+      db.categories = [];
+      changed = true;
+    }
+    if (db.categories.length === 0) {
+      db.categories = defaultCategories();
+      changed = true;
+    } else if (!db.settings.catsInit) {
+      for (const d of DEFAULT_CATEGORIES) {
+        if (!db.categories.some((c) => c.id === d.id)) {
+          db.categories.unshift({ ...d });
+          changed = true;
+        }
+      }
+    }
+    const other = db.categories.find((c) => c.id === 'other');
+    if (other && other.name === '其他') {
+      other.name = '自定义';
+      changed = true;
+    }
+    if (!db.settings.catsInit) {
+      db.settings.catsInit = true;
+      changed = true;
+    }
+    return changed;
+  }
 
   /* ---------------- 存储层：Preferences / localStorage ---------------- */
 
@@ -135,10 +188,85 @@
     const { iv, ct } = await encryptJson(key, {
       settings: state.db.settings,
       categories: state.db.categories,
-      entries: state.db.entries
+      entries: state.db.entries,
+      mailAccounts: state.db.mailAccounts || []
     });
     vault = { ...vault, iv, ct };
     await store.set(PREF_KEY, JSON.stringify(vault));
+  }
+
+  async function readUiSettings() {
+    try {
+      return JSON.parse((await store.get(SETTINGS_KEY)) || '{}') || {};
+    } catch {
+      return {};
+    }
+  }
+
+  async function writeUiSettings(partial) {
+    const ui = await readUiSettings();
+    await store.set(SETTINGS_KEY, JSON.stringify({ ...ui, ...(partial || {}) }));
+  }
+
+  /* ---------------- 面容解锁（Face ID / Touch ID） ---------------- */
+
+  function bioPlugin() {
+    try {
+      return (
+        (window.Capacitor &&
+          window.Capacitor.Plugins &&
+          window.Capacitor.Plugins.NativeBiometric) ||
+        null
+      );
+    } catch {
+      return null;
+    }
+  }
+
+  function bioErrorCode(err) {
+    if (!err) return '';
+    const raw = err.code !== undefined ? err.code : err.errorCode;
+    return raw === undefined || raw === null ? '' : String(raw);
+  }
+
+  /** 把插件的错误码翻译成用户看得懂的话 */
+  function bioMessage(err) {
+    const code = bioErrorCode(err);
+    switch (code) {
+      case '1': return '此设备不支持面容解锁';
+      case '2': return '面容尝试次数过多已锁定，请先用主密码解锁设备';
+      case '3': return '尚未录入面容，请先在系统「设置 → 面容 ID 与密码」中录入';
+      case '10': return '面容验证失败，请重试或输入主密码';
+      case '14': return '设备未设置锁屏密码，无法使用面容解锁';
+      default: return (err && (err.message || err.errorMessage)) || '面容验证失败';
+    }
+  }
+
+  /** 真正执行「用主密码解密保险库」的逻辑，供 unlock / 面容解锁共用 */
+  async function unlockWithPassword(password) {
+    const raw = await store.get(PREF_KEY);
+    if (!raw) throw new Error('还没有保险库，请先创建');
+    vault = JSON.parse(raw);
+    const key = await deriveKey(password, fromB64(vault.salt), vault.iter);
+    let db;
+    try {
+      db = await decryptJson(key, vault.iv, vault.ct);
+    } catch {
+      throw new Error('主密码错误');
+    }
+    state.db = { ...db, _key: password };
+    if (!Array.isArray(state.db.entries)) state.db.entries = [];
+    if (!Array.isArray(state.db.mailAccounts)) state.db.mailAccounts = [];
+    const migrated = ensureCategories(state.db);
+    if (migrated) {
+      try { await persistDb(); } catch { /* 迁移落盘失败不阻塞解锁 */ }
+    }
+    // 把「是否开启面容解锁」同步到非敏感设置里，锁屏时（解锁前）也能读到
+    await writeUiSettings({ biometric: !!(state.db.settings && state.db.settings.biometric) });
+    state.unlocked = true;
+    autoLockMinutes = Number(db.settings && db.settings.autoLockMinutes) || 5;
+    armAutoLock();
+    return true;
   }
 
   function newId() {
@@ -302,7 +430,7 @@
     })),
 
     info: wrap(async () => ({
-      version: '1.0.9',
+      version: '1.0.10',
       platform: 'ios',
       name: 'PassVault'
     })),
@@ -311,37 +439,29 @@
       const salt = crypto.getRandomValues(new Uint8Array(16));
       const key = await deriveKey(password, salt, ITER);
       const { iv, ct } = await encryptJson(key, {
-        settings: { autoLockMinutes: 5, clipboardSeconds: 0, glassAlpha: 0.55 },
-        categories: [],
-        entries: []
+        settings: {
+          autoLockMinutes: 5,
+          clipboardSeconds: 0,
+          glassAlpha: 0.55,
+          biometric: false,
+          catsInit: true
+        },
+        categories: defaultCategories(),
+        entries: [],
+        mailAccounts: []
       });
       vault = { v: 1, salt: b64(salt), iter: ITER, iv, ct };
       await store.set(PREF_KEY, JSON.stringify(vault));
       state.db = await decryptJson(key, iv, ct);
       state.db._key = password;
       state.unlocked = true;
+      await writeUiSettings({ biometric: false });
       autoLockMinutes = 5;
       armAutoLock();
       return true;
     }),
 
-    unlock: wrap(async (password) => {
-      const raw = await store.get(PREF_KEY);
-      if (!raw) throw new Error('还没有保险库，请先创建');
-      vault = JSON.parse(raw);
-      const key = await deriveKey(password, fromB64(vault.salt), vault.iter);
-      let db;
-      try {
-        db = await decryptJson(key, vault.iv, vault.ct);
-      } catch {
-        throw new Error('主密码错误');
-      }
-      state.db = { ...db, _key: password };
-      state.unlocked = true;
-      autoLockMinutes = Number(db.settings && db.settings.autoLockMinutes) || 5;
-      armAutoLock();
-      return true;
-    }),
+    unlock: wrap(async (password) => unlockWithPassword(password)),
 
     lock: wrap(async () => {
       doLock('manual');
@@ -359,11 +479,15 @@
 
     // 数据
     getData: wrap(async () => {
-      if (!state.unlocked || !state.db) return { entries: [], categories: [], settings: {} };
+      if (!state.unlocked || !state.db) {
+        return { entries: [], categories: [], settings: {}, mailAccounts: [] };
+      }
+      // 返回副本：避免渲染层拿到内部数组引用后又 push 一次（例如新增分类）造成重复
       return {
-        entries: state.db.entries || [],
-        categories: state.db.categories || [],
-        settings: state.db.settings || {}
+        entries: (state.db.entries || []).map((e) => ({ ...e })),
+        categories: (state.db.categories || []).map((c) => ({ ...c })),
+        settings: { ...(state.db.settings || {}) },
+        mailAccounts: (state.db.mailAccounts || []).map((a) => ({ ...a }))
       };
     }),
 
@@ -393,16 +517,100 @@
 
     addCategory: wrap(async (name) => {
       if (!state.db) throw new Error('保险库未解锁');
-      const cat = { id: newId(), name: String(name).slice(0, 40) };
+      const clean = String(name || '').trim().slice(0, 20);
+      if (!clean) throw new Error('分类名不能为空');
       state.db.categories = state.db.categories || [];
+      if (state.db.categories.some((c) => c.name === clean)) {
+        throw new Error('已经有同名分类了');
+      }
+      const cat = { id: newId(), name: clean };
       state.db.categories.push(cat);
+      await persistDb();
+      return cat;
+    }),
+
+    renameCategory: wrap(async (id, name) => {
+      if (!state.db) throw new Error('保险库未解锁');
+      const clean = String(name || '').trim().slice(0, 20);
+      if (!clean) throw new Error('分类名不能为空');
+      state.db.categories = state.db.categories || [];
+      const cat = state.db.categories.find((c) => c.id === id);
+      if (!cat) {
+        // 旧数据里默认分类可能还没落盘：补写进去
+        const def = DEFAULT_CATEGORIES.find((d) => d.id === id);
+        const created = { id, name: clean };
+        state.db.categories.unshift(created);
+        if (!def) throw new Error('找不到这个分类');
+        await persistDb();
+        return created;
+      }
+      if (state.db.categories.some((c) => c.id !== id && c.name === clean)) {
+        throw new Error('已经有同名分类了');
+      }
+      cat.name = clean;
       await persistDb();
       return cat;
     }),
 
     removeCategory: wrap(async (id) => {
       if (!state.db) throw new Error('保险库未解锁');
-      state.db.categories = (state.db.categories || []).filter((c) => c.id !== id);
+      const cats = state.db.categories || [];
+      if (cats.length <= 1) throw new Error('至少保留一个分类');
+      state.db.categories = cats.filter((c) => c.id !== id);
+      const fallback = state.db.categories.some((c) => c.id === 'other')
+        ? 'other'
+        : state.db.categories[0].id;
+      // 被删分类下的记录自动归到兜底分类，避免变成「找不到分类」
+      let moved = 0;
+      (state.db.entries || []).forEach((e) => {
+        if (e.category === id) {
+          e.category = fallback;
+          moved++;
+        }
+      });
+      await persistDb();
+      return { movedTo: fallback, moved };
+    }),
+
+    /* ---------------- 邮箱账号（手动添加，加密存在保险库里） ---------------- */
+
+    saveMailAccount: wrap(async (payload) => {
+      if (!state.db) throw new Error('保险库未解锁');
+      const p = payload || {};
+      const email = String(p.email || '').trim();
+      if (!/^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$/.test(email)) {
+        throw new Error('请输入正确的邮箱地址');
+      }
+      const accounts = state.db.mailAccounts || (state.db.mailAccounts = []);
+      const now = Date.now();
+      const record = {
+        provider: String(p.provider || 'custom').slice(0, 40),
+        providerName: String(p.providerName || '自定义').slice(0, 40),
+        email,
+        label: String(p.label || '').trim().slice(0, 60),
+        password: String(p.password || '').slice(0, 500),
+        note: String(p.note || '').slice(0, 2000),
+        updatedAt: now
+      };
+      let saved;
+      if (p.id) {
+        saved = accounts.find((a) => a.id === p.id);
+        if (saved) Object.assign(saved, record);
+      }
+      if (!saved) {
+        if (accounts.some((a) => a.email.toLowerCase() === email.toLowerCase())) {
+          throw new Error('这个邮箱账号已经添加过了');
+        }
+        saved = { ...record, id: newId(), createdAt: now };
+        accounts.push(saved);
+      }
+      await persistDb();
+      return saved;
+    }),
+
+    deleteMailAccount: wrap(async (id) => {
+      if (!state.db) throw new Error('保险库未解锁');
+      state.db.mailAccounts = (state.db.mailAccounts || []).filter((a) => a.id !== id);
       await persistDb();
       return true;
     }),
@@ -417,7 +625,7 @@
         await persistDb();
       }
       // 非敏感界面设置独立存一份（玻璃透明度等），未解锁也能读
-      const ui = JSON.parse((await store.get(SETTINGS_KEY)) || '{}');
+      const ui = await readUiSettings();
       await store.set(SETTINGS_KEY, JSON.stringify({ ...ui, ...(partial || {}) }));
       return true;
     }),
@@ -437,12 +645,122 @@
       const { iv, ct } = await encryptJson(key, {
         settings: state.db.settings,
         categories: state.db.categories,
-        entries: state.db.entries
+        entries: state.db.entries,
+        mailAccounts: state.db.mailAccounts || []
       });
       vault = { v: 1, salt: b64(salt), iter: ITER, iv, ct };
       await store.set(PREF_KEY, JSON.stringify(vault));
       state.db._key = newPassword;
+      // 开了面容解锁的话，Keychain 里存的主密码也要同步换成新的，否则面容解锁会失败
+      if (state.db.settings && state.db.settings.biometric) {
+        const bio = bioPlugin();
+        if (bio && bio.setCredentials) {
+          try {
+            await bio.setCredentials({
+              server: BIOMETRIC_SERVER,
+              username: 'passvault',
+              password: newPassword
+            });
+          } catch { /* 同步失败时保留旧凭据，用户可在设置里重新开启面容解锁 */ }
+        }
+      }
       return true;
+    }),
+
+    /* ---------------- 面容解锁 API ---------------- */
+
+    biometricStatus: wrap(async () => {
+      const ui = await readUiSettings();
+      const bio = bioPlugin();
+      const base = {
+        supported: !!bio,
+        available: false,
+        biometryType: 'none',
+        enabled: !!ui.biometric,
+        errorCode: ''
+      };
+      if (!bio || !bio.isAvailable) return base;
+      try {
+        const res = await bio.isAvailable({ useFallback: false });
+        base.available = !!res.isAvailable;
+        base.biometryType =
+          res.biometryType === 2 ? 'face' : res.biometryType === 1 ? 'touch' : 'none';
+        if (res.errorCode !== undefined) base.errorCode = String(res.errorCode);
+      } catch (err) {
+        base.errorCode = bioErrorCode(err);
+      }
+      return base;
+    }),
+
+    biometricEnable: wrap(async (password) => {
+      if (!state.db) throw new Error('保险库未解锁');
+      const bio = bioPlugin();
+      if (!bio || !bio.setCredentials) throw new Error('此设备不支持面容解锁');
+      // 开启前必须验证主密码，避免别人拿到已解锁的手机就能偷偷开启面容
+      const checkKey = await deriveKey(String(password || ''), fromB64(vault.salt), vault.iter);
+      try {
+        await decryptJson(checkKey, vault.iv, vault.ct);
+      } catch {
+        throw new Error('主密码错误');
+      }
+      await bio.setCredentials({
+        server: BIOMETRIC_SERVER,
+        username: 'passvault',
+        password: String(password)
+      });
+      state.db.settings = { ...(state.db.settings || {}), biometric: true };
+      await persistDb();
+      await writeUiSettings({ biometric: true });
+      return true;
+    }),
+
+    biometricDisable: wrap(async () => {
+      const bio = bioPlugin();
+      if (bio && bio.deleteCredentials) {
+        try {
+          await bio.deleteCredentials({ server: BIOMETRIC_SERVER });
+        } catch { /* 已经不存在也无所谓 */ }
+      }
+      if (state.db) {
+        state.db.settings = { ...(state.db.settings || {}), biometric: false };
+        await persistDb();
+      }
+      await writeUiSettings({ biometric: false });
+      return true;
+    }),
+
+    biometricUnlock: wrap(async () => {
+      const ui = await readUiSettings();
+      if (!ui.biometric) throw new Error('面容解锁未开启');
+      const bio = bioPlugin();
+      if (!bio || !bio.verifyIdentity) throw new Error('此设备不支持面容解锁');
+      try {
+        await bio.verifyIdentity({
+          reason: '使用面容解锁 PassVault',
+          useFallback: false
+        });
+      } catch (err) {
+        const code = bioErrorCode(err);
+        // 用户主动取消 / 系统打断：静默处理，不算错误
+        if (code === '16' || code === '15' || code === '11' || code === '17') {
+          return { canceled: true };
+        }
+        const e = new Error(bioMessage(err));
+        e.code = code;
+        throw e;
+      }
+      let cred;
+      try {
+        cred = await bio.getCredentials({ server: BIOMETRIC_SERVER });
+      } catch {
+        const e = new Error('面容凭据丢失，请用主密码解锁后在设置中重新开启面容解锁');
+        e.code = 'nocred';
+        throw e;
+      }
+      const password = cred && cred.password;
+      if (!password) throw new Error('面容凭据为空，请用主密码解锁');
+      await unlockWithPassword(password);
+      return { canceled: false };
     }),
 
     // 生成 / 复制

@@ -31,13 +31,25 @@ jobs:
         run: npx cap sync ios
 
       # 让 App 的 Documents 目录出现在「文件」App 里，导出的加密备份才能被找到
-      - name: Enable Files app access (Documents)
+      # 1) 让 App 的 Documents 目录出现在「文件」App 里，导出的加密备份才能被找到
+      # 2) 面容解锁（Face ID）必须声明用途，否则真机调用时会直接崩溃
+      - name: Configure Info.plist (Files access + Face ID)
         run: |
           PLIST=ios/App/App/Info.plist
           for key in UIFileSharingEnabled LSSupportsOpeningDocumentsInPlace; do
             /usr/libexec/PlistBuddy -c "Set :$key true" "$PLIST" 2>/dev/null || \
             /usr/libexec/PlistBuddy -c "Add :$key bool true" "$PLIST"
           done
+          /usr/libexec/PlistBuddy -c "Delete :NSFaceIDUsageDescription" "$PLIST" 2>/dev/null || true
+          /usr/libexec/PlistBuddy -c "Add :NSFaceIDUsageDescription string '面容解锁用于验证你的身份并解锁本地加密的密码库，面容数据不会离开这台设备。'" "$PLIST"
+
+      # 用自定义的应用图标（www/icons/icon-1024.png）覆盖 Capacitor 模板默认图标
+      - name: Apply app icon
+        run: |
+          ICON=ios/App/App/Assets.xcassets/AppIcon.appiconset/AppIcon-512@2x.png
+          mkdir -p "$(dirname "$ICON")"
+          cp www/icons/icon-1024.png "$ICON"
+          sips -g pixelWidth -g pixelHeight "$ICON"
 
       - name: Build unsigned app
         run: |
