@@ -6,3 +6,4 @@ Payload/
 passvault-backup-*.json
 *.bak
 .DS_Store
+downloads/

@@ -460,6 +460,9 @@ function showLockView(reason) {
 
   hide($('app-view'));
   $('app-view').classList.remove('sidebar-open', 'detail-open');
+  closeSettings();
+  closeMailDrawer();
+  setActiveTab('list');
   show($('lock-view'));
 
   // 重置上次的解锁动画状态
@@ -729,6 +732,18 @@ function openSidebar() {
 function closeSidebar() {
   const appView = $('app-view');
   if (appView) appView.classList.remove('sidebar-open');
+}
+
+/* 移动端：底部液态玻璃导航栏（列表 / 邮箱 / 设置） */
+const TABS = ['list', 'mail', 'settings'];
+function setActiveTab(name) {
+  const inner = $('tabbar-inner');
+  if (!inner) return;
+  const idx = Math.max(0, TABS.indexOf(name));
+  inner.style.setProperty('--tab-index', String(idx));
+  document.querySelectorAll('.tab-item').forEach((btn) => {
+    btn.classList.toggle('active', btn.dataset.tab === name);
+  });
 }
 
 function showEmptyState() {
@@ -1063,6 +1078,7 @@ function openSettings() {
 
   document.querySelectorAll('.nav-item').forEach((n) => n.classList.remove('active'));
   $('btn-settings').classList.add('active');
+  setActiveTab('settings');
 }
 
 function closeSettings() {
@@ -1083,6 +1099,7 @@ function closeSettings() {
       !$('mail-drawer').classList.contains('open')
     ) {
       hide($('drawer-scrim'));
+      setActiveTab('list');
     }
   }, 340);
 }
@@ -1295,6 +1312,7 @@ function openMailDrawer() {
 
   document.querySelectorAll('.nav-item').forEach((n) => n.classList.remove('active'));
   $('btn-mail').classList.add('active');
+  setActiveTab('mail');
 }
 
 function closeMailDrawer() {
@@ -1314,6 +1332,7 @@ function closeMailDrawer() {
       !$('settings-drawer').classList.contains('open')
     ) {
       hide($('drawer-scrim'));
+      setActiveTab('list');
     }
   }, 340);
 }
@@ -1716,6 +1735,31 @@ function bindEvents() {
   const sidebarScrim = $('sidebar-scrim');
   if (sidebarScrim) sidebarScrim.addEventListener('click', closeSidebar);
 
+  // 移动端：底部导航栏（列表 / 邮箱 / 设置）
+  const tabList = $('tab-list');
+  if (tabList) {
+    tabList.addEventListener('click', () => {
+      closeSettings();
+      closeMailDrawer();
+      closeSidebar();
+      setActiveTab('list');
+    });
+  }
+  const tabMail = $('tab-mail');
+  if (tabMail) {
+    tabMail.addEventListener('click', () => {
+      closeSidebar();
+      openMailDrawer();
+    });
+  }
+  const tabSettings = $('tab-settings');
+  if (tabSettings) {
+    tabSettings.addEventListener('click', () => {
+      closeSidebar();
+      openSettings();
+    });
+  }
+
   $('s-glass').addEventListener('input', (event) => {
     const percent = Number(event.target.value);
     $('s-glass-out').textContent = `${percent}%`;
@@ -1782,7 +1826,7 @@ function bindEvents() {
     try {
       const res = await call(api.exportVault);
       if (res?.canceled) return;
-      toast('备份已导出');
+      toast(res?.message || '备份已导出', res?.saved ? 3200 : 2200);
     } catch (err) {
       toast(err.message);
     }
@@ -1798,7 +1842,15 @@ function bindEvents() {
     }
   });
 
-  $('btn-reveal').addEventListener('click', () => api.revealVault());
+  $('btn-reveal').addEventListener('click', async () => {
+    try {
+      const res = await call(api.revealVault);
+      if (res?.canceled) return;
+      toast(res?.message || '备份已导出', res?.saved ? 3200 : 2200);
+    } catch (err) {
+      toast(err.message);
+    }
+  });
 
   /* ---------- 壁纸 ---------- */
 
@@ -1922,23 +1974,37 @@ function mountGlass() {
 
 /**
  * 给可点击的玻璃元素装上「触控水滴」互动（按压局部变形 + 跟手高光）。
- * 首次悬停时按需安装，避免给动态生成的按钮重复监听；
- * 用事件委托 + _lgDroplet 标记，天然覆盖运行中新增的按钮。
+ *
+ * 关键：必须在启动时一次性装好（含之后动态渲染出来的元素，用 MutationObserver 补装），
+ * 不能等 pointerover 时再往按钮里插入高光节点 —— iOS 上在触摸序列中途改动被点元素的
+ * DOM，可能让这次点击落空（表现为「有些按钮点了没反应」）。
  */
 function mountDroplets() {
   if (typeof LiquidGlass === 'undefined' || !LiquidGlass.installDroplet) return;
-  const SEL = '.btn, .nav-item, .settings-card, .mini-btn, .settings-back';
-  document.addEventListener(
-    'pointerover',
-    (event) => {
-      const el = event.target && event.target.closest ? event.target.closest(SEL) : null;
-      if (el && !el._lgDroplet) {
-        el._lgDroplet = true;
-        LiquidGlass.installDroplet(el);
+  const SEL = '.btn, .nav-item, .settings-card, .mini-btn, .settings-back, .tab-item, .drawer-close, .reveal-btn, .switch';
+
+  const attach = (root) => {
+    if (!root || root.nodeType !== 1) return;
+    const targets = [];
+    if (root.matches && root.matches(SEL)) targets.push(root);
+    if (root.querySelectorAll) root.querySelectorAll(SEL).forEach((el) => targets.push(el));
+    targets.forEach((el) => {
+      if (el._lgDroplet) return;
+      el._lgDroplet = true;
+      LiquidGlass.installDroplet(el);
+    });
+  };
+
+  attach(document.body);
+
+  if (typeof MutationObserver !== 'undefined') {
+    const mo = new MutationObserver((mutations) => {
+      for (const m of mutations) {
+        m.addedNodes.forEach((n) => attach(n));
       }
-    },
-    { passive: true }
-  );
+    });
+    mo.observe(document.body, { childList: true, subtree: true });
+  }
 }
 
 (async function boot() {

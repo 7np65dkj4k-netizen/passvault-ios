@@ -28,6 +28,11 @@
   const SUPPORTS_SVG_BACKDROP =
     /Chrome\//.test(ua) && !/CriOS|FxiOS|EdgiOS|OPiOS/.test(ua);
 
+  // 让 CSS 知道当前是 WebKit 降级路径（用于加强边缘高光 / 玻璃底纹等）
+  if (!SUPPORTS_SVG_BACKDROP && typeof document !== 'undefined' && document.documentElement) {
+    document.documentElement.classList.add('lg-webkit');
+  }
+
   function ensureDefs() {
     if (defsRoot && defsRoot.isConnected) return defsRoot;
     const svg = document.createElementNS(SVG_NS, 'svg');
@@ -139,10 +144,14 @@
 
       const blurPart = `blur(${blur}px) saturate(${saturate}) brightness(${brightness})`;
 
-      // Safari / WKWebView：跳过 SDF 贴图和 SVG 滤镜，直接用原生 backdrop blur
+      // Safari / WKWebView：跳过 SDF 贴图和 SVG 滤镜，直接用原生 backdrop blur。
+      // 注意：数据里的 blur 是给 Chromium 的位移滤镜配套的（2~6px），
+      // WebKit 没有边缘折射，必须用更强的模糊 + 饱和度 + 亮度，才有「磨砂玻璃」质感。
       if (!SUPPORTS_SVG_BACKDROP) {
-        el.style.webkitBackdropFilter = blurPart;
-        el.style.backdropFilter = blurPart;
+        const wbBlur = Math.min(34, Math.max(16, blur * 5));
+        const wbPart = `blur(${wbBlur}px) saturate(1.85) brightness(1.07) contrast(1.02)`;
+        el.style.webkitBackdropFilter = wbPart;
+        el.style.backdropFilter = wbPart;
         el.dataset.lgFallback = '1';
         return;
       }
@@ -205,6 +214,7 @@
         if (id) document.getElementById(id)?.remove();
         el._lgObserver?.disconnect();
         el.style.backdropFilter = '';
+        el.style.webkitBackdropFilter = '';
         delete el.dataset.lgFilter;
       }
     };
@@ -370,6 +380,7 @@
       active = true;
       scaleTarget = maxScale;
       spec.style.opacity = '1';
+      el.classList.add('lg-pressing');
       onMove(e);
       kick();
     };
@@ -378,6 +389,7 @@
       active = false;
       scaleTarget = 0;
       spec.style.opacity = '0';
+      el.classList.remove('lg-pressing');
       kick();
     };
 

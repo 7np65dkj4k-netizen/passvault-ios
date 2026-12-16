@@ -30,6 +30,15 @@ jobs:
       - name: Sync web assets
         run: npx cap sync ios
 
+      # 让 App 的 Documents 目录出现在「文件」App 里，导出的加密备份才能被找到
+      - name: Enable Files app access (Documents)
+        run: |
+          PLIST=ios/App/App/Info.plist
+          for key in UIFileSharingEnabled LSSupportsOpeningDocumentsInPlace; do
+            /usr/libexec/PlistBuddy -c "Set :$key true" "$PLIST" 2>/dev/null || \
+            /usr/libexec/PlistBuddy -c "Add :$key bool true" "$PLIST"
+          done
+
       - name: Build unsigned app
         run: |
           xcodebuild \

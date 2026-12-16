@@ -300,6 +300,96 @@ html.effects-tilt .entry-item.tilting {
   text-shadow: none;
 }
 
+/* ============ WebKit（iPhone）液态玻璃增强 ============
+   WKWebView 不支持 backdrop-filter 里的 SVG 位移折射，
+   这里用「更强的模糊 + 高饱和 + 玻璃边缘高光 + 轻微色散描边」来补足质感，
+   尽量贴近桌面 Chromium 的液态玻璃观感。 */
+html.lg-webkit .glass-bg {
+  background:
+    linear-gradient(180deg,
+      rgba(255, 255, 255, calc(var(--glass-alpha, 0.55) * 0.92 + 0.06)) 0%,
+      rgba(255, 255, 255, calc(var(--glass-alpha, 0.55) * 0.70)) 48%,
+      rgba(255, 255, 255, calc(var(--glass-alpha, 0.55) * 0.80)) 100%);
+}
+html.lg-webkit .glass::before {
+  background: linear-gradient(180deg,
+    rgba(255, 255, 255, 0.72) 0%,
+    rgba(255, 255, 255, 0.18) 6%,
+    transparent 14%);
+}
+html.lg-webkit .glass::after {
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 255, 255, 0.96),
+    inset 0 2px 1px -0.5px rgba(255, 255, 255, 1),
+    inset 0 -2px 2px -0.5px rgba(255, 255, 255, 0.55),
+    inset 0 0 26px -6px rgba(255, 255, 255, 0.55),
+    inset 2px 0 7px -4px rgba(120, 195, 255, 0.36),
+    inset -2px 0 7px -4px rgba(255, 150, 205, 0.32);
+}
+
+/* 手机侧栏抽屉要保持足够不透明，避免文字压在复杂背景上 */
+html.lg-webkit .sidebar .glass-bg {
+  background: rgba(250, 249, 246, 0.9);
+}
+
+/* WebKit 下的按钮：加一层自上而下的玻璃渐变和更亮的边缘 */
+html.lg-webkit .btn:not(.btn-primary):not(.btn-icon),
+html.lg-webkit .mini-btn {
+  background: linear-gradient(180deg,
+    rgba(255, 255, 255, 0.74) 0%,
+    rgba(255, 255, 255, 0.46) 52%,
+    rgba(255, 255, 255, 0.58) 100%);
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 255, 255, 0.92),
+    inset 0 2px 1px -0.5px rgba(255, 255, 255, 1),
+    inset 0 -2px 2px -0.5px rgba(255, 255, 255, 0.5),
+    inset 0 0 14px -4px rgba(255, 255, 255, 0.75),
+    0 4px 14px rgba(16, 24, 40, 0.14),
+    0 1px 3px rgba(16, 24, 40, 0.08);
+}
+html.lg-webkit .btn-icon {
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.82) 0%, rgba(255, 255, 255, 0.56) 55%, rgba(255, 255, 255, 0.68) 100%);
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 255, 255, 0.96),
+    inset 0 2px 1px -0.5px rgba(255, 255, 255, 1),
+    inset 0 -2px 2px -0.5px rgba(255, 255, 255, 0.55),
+    inset 0 0 14px -4px rgba(255, 255, 255, 0.8),
+    0 4px 12px rgba(16, 24, 40, 0.15),
+    0 1px 3px rgba(16, 24, 40, 0.08);
+}
+html.lg-webkit .btn-primary {
+  background: linear-gradient(180deg,
+    rgba(84, 122, 148, 0.84) 0%,
+    rgba(48, 80, 102, 0.90) 55%,
+    rgba(38, 66, 86, 0.92) 100%);
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 255, 255, 0.48),
+    inset 0 2px 1px -0.5px rgba(255, 255, 255, 0.75),
+    inset 0 -2px 3px rgba(0, 0, 0, 0.18),
+    0 7px 22px rgba(40, 64, 82, 0.34),
+    0 1px 3px rgba(40, 64, 82, 0.22);
+}
+html.lg-webkit .lg-spec {
+  mix-blend-mode: normal;
+  background:
+    radial-gradient(circle at var(--mx, 50%) var(--my, 50%),
+      rgba(255, 255, 255, 0.78),
+      rgba(255, 255, 255, 0.22) 32%,
+      transparent 64%);
+}
+/* 小控件上的背景模糊减半：一层层嵌套的 backdrop blur 在手机上很吃 GPU，
+   容易掉帧、让点击感觉「发木」，观感差异却很小 */
+html.lg-webkit .btn,
+html.lg-webkit .mini-btn {
+  -webkit-backdrop-filter: blur(8px) saturate(160%);
+  backdrop-filter: blur(8px) saturate(160%);
+}
+html.lg-webkit .btn-icon {
+  -webkit-backdrop-filter: blur(10px) saturate(170%);
+  backdrop-filter: blur(10px) saturate(170%);
+}
+
 /* ============ 液态玻璃触控互动（水滴） ============ */
 
 /* 跟随指针的高光：按压/悬停时在玻璃表面形成一道湿润反光。
@@ -320,11 +410,29 @@ html.effects-tilt .entry-item.tilting {
   z-index: 0;
 }
 
+/* 触控优化：去掉 iOS 的点击延迟与灰色高亮块 */
+.btn,
+.nav-item,
+.entry-item,
+.settings-card,
+.mini-btn,
+.settings-back,
+.drawer-close,
+.reveal-btn,
+.switch,
+.segmented button,
+.link-btn,
+.tab-item {
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
 /* 触控表面需要相对定位 + 裁剪，才能把水珠高光限制在形状内 */
 .nav-item,
 .settings-card,
 .mini-btn,
-.settings-back {
+.settings-back,
+.drawer-close {
   position: relative;
   overflow: hidden;
 }
@@ -1824,6 +1932,7 @@ select {
 .mobile-menu { display: none; }
 .sidebar-scrim { display: none; }
 .mobile-back { display: none; }
+.tabbar { display: none; }
 
 /* 触屏设备（无悬停）：复制/显示/删除分类等按钮常显，避免必须 hover 才出现 */
 @media (hover: none), (pointer: coarse) {
@@ -1869,12 +1978,23 @@ select {
     height: 100vh;
     height: 100dvh;
   }
-  .list-col { position: absolute; inset: 0; border-radius: 0; box-shadow: none; }
-  .list-inner { padding-top: env(safe-area-inset-top); }
+  /* 列表做成悬浮玻璃卡片：四周留出壁纸，底部让位给悬浮导航栏 */
+  .list-col {
+    position: absolute;
+    top: calc(env(safe-area-inset-top) + 6px);
+    left: 6px;
+    right: 6px;
+    bottom: calc(88px + env(safe-area-inset-bottom));
+    border-radius: 28px;
+    box-shadow:
+      0 18px 44px rgba(31, 41, 55, 0.14),
+      0 2px 8px rgba(31, 41, 55, 0.07);
+  }
+  .list-inner { padding-top: 0; }
   .list-head { padding: 10px 12px 8px; gap: 8px; align-items: center; }
   .search-wrap input { height: 42px; padding-left: 34px; }
   .entry-list {
-    padding: 0 8px calc(20px + env(safe-area-inset-bottom));
+    padding: 0 8px 16px;
     -webkit-overflow-scrolling: touch;
   }
   .entry-item { padding: 11px 10px; gap: 12px; }
@@ -1931,6 +2051,9 @@ select {
   .category-input-wrap input { height: 40px; }
   .sidebar-footer { padding: 8px 0 0; }
   .sidebar-footer .nav-item { font-size: 15px; padding: 0 12px; }
+  /* 邮箱与设置已放到主界面底部导航栏，侧栏只保留「锁定」 */
+  .sidebar-footer #btn-mail,
+  .sidebar-footer #btn-settings { display: none; }
 
   /* ---------- 详情 / 编辑器：全屏玻璃覆盖层 ---------- */
   .detail-col {
@@ -1996,6 +2119,12 @@ select {
     width: 100vw;
     max-width: 100vw;
     border-radius: 0;
+    /* 手机上抽屉铺满整屏，底纹调厚一些，避免透出背后的列表文字造成杂乱 */
+    background:
+      linear-gradient(180deg, rgba(255, 255, 255, 0.74), rgba(255, 255, 255, 0.34) 64px),
+      linear-gradient(180deg,
+        rgba(252, 251, 248, 0.93) 0%,
+        rgba(247, 245, 241, 0.93) 100%);
   }
   .drawer-grip { margin-top: calc(10px + env(safe-area-inset-top)); }
   .drawer-head { padding: 10px 16px 14px; }
@@ -2011,7 +2140,115 @@ select {
   .switch { width: 54px; height: 32px; }
   .segmented button { min-height: 40px; }
 
-  .toast-stack { bottom: calc(20px + env(safe-area-inset-bottom)); }
+  /* ---------- 底部液态玻璃导航栏（Apple Music 风格悬浮胶囊） ---------- */
+  .tabbar {
+    display: block;
+    position: fixed;
+    left: 14px;
+    right: 14px;
+    bottom: calc(10px + env(safe-area-inset-bottom));
+    height: 66px;
+    z-index: 15;
+    border-radius: 33px;
+    transition: transform 0.34s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.26s ease;
+  }
+  /* 详情 / 编辑全屏打开时，导航栏下沉隐藏 */
+  .app-view.detail-open .tabbar {
+    transform: translateY(150%);
+    opacity: 0;
+    pointer-events: none;
+  }
+  .tabbar-bg {
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    overflow: hidden;
+    background:
+      linear-gradient(180deg,
+        rgba(255, 255, 255, 0.56) 0%,
+        rgba(255, 255, 255, 0.30) 46%,
+        rgba(255, 255, 255, 0.40) 100%);
+    -webkit-backdrop-filter: blur(24px) saturate(190%) brightness(1.08);
+    backdrop-filter: blur(24px) saturate(190%) brightness(1.08);
+    box-shadow:
+      inset 0 0 0 1px rgba(255, 255, 255, 0.88),
+      inset 0 2px 1px rgba(255, 255, 255, 1),
+      inset 0 -2px 3px rgba(255, 255, 255, 0.48),
+      inset 0 0 24px -6px rgba(255, 255, 255, 0.62),
+      inset 2px 0 9px -5px rgba(120, 195, 255, 0.38),
+      inset -2px 0 9px -5px rgba(255, 150, 205, 0.32),
+      0 12px 26px rgba(18, 22, 30, 0.20),
+      0 2px 6px rgba(18, 22, 30, 0.10);
+  }
+  .tabbar-inner {
+    position: relative;
+    z-index: 1;
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    height: 100%;
+    padding: 5px;
+  }
+  /* 选中滑块：一块独立的彩色玻璃药丸，带折射色散与高光 */
+  .tab-pill {
+    position: absolute;
+    top: 5px;
+    bottom: 5px;
+    left: 5px;
+    width: calc((100% - 10px) / 3);
+    border-radius: 999px;
+    transform: translateX(calc(var(--tab-index, 0) * 100%));
+    transition: transform 0.46s cubic-bezier(0.30, 1.26, 0.42, 1);
+    background:
+      radial-gradient(130% 150% at 18% 0%,
+        rgba(255, 255, 255, 0.96) 0%,
+        rgba(255, 255, 255, 0.52) 42%,
+        rgba(255, 255, 255, 0.26) 72%),
+      linear-gradient(135deg,
+        rgba(128, 186, 226, 0.52) 0%,
+        rgba(176, 160, 236, 0.34) 46%,
+        rgba(255, 182, 200, 0.42) 100%);
+    -webkit-backdrop-filter: blur(10px) saturate(200%);
+    backdrop-filter: blur(10px) saturate(200%);
+    box-shadow:
+      inset 0 0 0 1px rgba(255, 255, 255, 0.96),
+      inset 0 2px 1px rgba(255, 255, 255, 1),
+      inset 0 -2px 3px rgba(255, 255, 255, 0.45),
+      inset 0 0 18px -4px rgba(255, 255, 255, 0.85),
+      0 5px 14px rgba(34, 58, 80, 0.18),
+      0 1px 3px rgba(34, 58, 80, 0.12);
+    will-change: transform;
+  }
+  .tab-item {
+    position: relative;
+    z-index: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 2px;
+    height: 100%;
+    padding: 0;
+    margin: 0;
+    background: none;
+    border: none;
+    border-radius: 999px;
+    color: rgba(28, 26, 23, 0.52);
+    font-family: inherit;
+    font-size: 10.5px;
+    font-weight: 600;
+    letter-spacing: 0.2px;
+    cursor: pointer;
+    transition: color 0.22s ease, transform 0.18s ease;
+  }
+  .tab-item > * { position: relative; z-index: 1; }
+  .tab-item > .lg-spec { position: absolute; z-index: 0; }
+  .tab-item svg { width: 22px; height: 22px; display: block; }
+  .tab-item.active { color: #1F3648; }
+  .tab-item.active svg { filter: drop-shadow(0 1px 2px rgba(47, 76, 94, 0.28)); }
+  .tab-item:active { transform: scale(0.92); }
+  .tab-label { line-height: 1; }
+
+  .toast-stack { bottom: calc(96px + env(safe-area-inset-bottom)); }
   .modal { padding: 16px; }
 }
 

@@ -212,7 +212,7 @@
     return new Promise((resolve) => {
       const input = document.createElement('input');
       input.type = 'file';
-      input.accept = accept;
+      if (accept) input.accept = accept;
       if (multiple) input.multiple = true;
       input.style.display = 'none';
       document.body.appendChild(input);
@@ -241,6 +241,30 @@
   /* ---------------- 导出 / 导入 ---------------- */
 
   async function shareOrDownload(filename, text, mime) {
+    // 原生 App：优先写入 App 的 Documents 目录。
+    // WKWebView 里 navigator.share 带文件不稳定，<a download> 更是直接无效（点了没反应），
+    // 所以原生环境走 Capacitor Filesystem；Info.plist 开了文件共享后，
+    // 用户可以在「文件」App → 我的 iPhone → PassVault 里看到并另存/分享。
+    const fsPlugin =
+      window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.Filesystem;
+    if (isNative && fsPlugin) {
+      try {
+        await fsPlugin.writeFile({
+          path: filename,
+          data: text,
+          directory: 'DOCUMENTS',
+          encoding: 'utf8'
+        });
+        return {
+          canceled: false,
+          saved: true,
+          filename,
+          message: '已保存到「文件」App → 我的 iPhone → PassVault'
+        };
+      } catch (err) {
+        // 写入失败则退回分享 / 下载
+      }
+    }
     if (navigator.share) {
       try {
         await navigator.share({
@@ -439,7 +463,8 @@
     }),
 
     importVault: wrap(async () => {
-      const file = await pickFile('.json,application/json', false);
+      // 不限制 accept：iOS「文件」App 对 .json 的类型识别经常把可选文件置灰
+      const file = await pickFile('', false);
       if (!file) return { canceled: true };
       const text = await fileToDataURL(file).then((d) => decodeURIComponent(escape(atob(d.split(',')[1]))));
       const parsed = JSON.parse(text);
