@@ -77,7 +77,8 @@ function initialOf(text) {
 
 function setAvatar(node, text) {
   node.textContent = initialOf(text);
-  node.style.background = colorFor(text || '?');
+  // 无色玻璃头像：不再按文字分配彩色底，统一由 CSS 的半透明白玻璃负责
+  node.style.background = '';
 }
 
 function formatTime(iso) {

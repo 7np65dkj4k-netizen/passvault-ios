@@ -134,8 +134,8 @@
     const band = options.band ?? 14;
     const scale = options.scale ?? 18;
     const blur = options.blur ?? 6;
-    const saturate = options.saturate ?? 1.6;
-    const brightness = options.brightness ?? 1.05;
+    const saturate = options.saturate ?? 1.12;
+    const brightness = options.brightness ?? 1.06;
 
     const apply = () => {
       const w = el.offsetWidth;
@@ -150,7 +150,7 @@
       // 不做过厚的磨砂，尽量贴近参考实现的清透配方。
       if (!SUPPORTS_SVG_BACKDROP) {
         const wbBlur = Math.min(16, Math.max(4, blur * 1.8));
-        const wbPart = `blur(${wbBlur}px) saturate(185%) brightness(1.06)`;
+        const wbPart = `blur(${wbBlur}px) saturate(110%) brightness(1.06)`;
         el.style.webkitBackdropFilter = wbPart;
         el.style.backdropFilter = wbPart;
         el.dataset.lgFallback = '1';
