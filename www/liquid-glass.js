@@ -1,15 +1,18 @@
 /**
  * Liquid Glass —— 纯前端液态玻璃效果
  *
- * 原理：
- *   1. 用 Canvas 逐像素计算圆角矩形的 SDF（有向距离场）
- *   2. 由 SDF 梯度得到法线方向，编码进 R/G 通道做成「法线贴图」
- *   3. 贴图中心是中性灰 (128,128) → 中间不位移；越靠边缘偏移越强 → 只折射边缘
- *   4. 把贴图喂给 SVG feImage + feDisplacementMap，通过 backdrop-filter 作用在背景上
- *   5. 叠加高光、内阴影、外阴影，做出玻璃的立体感
+ * 原理（参考 archisvaze/liquid-glass 的物理模型，MIT，按本项目尺寸/性能精简并缓存）：
+ *   1. 玻璃边缘的弧形倒角用凸超椭圆（squircle）高度函数描述
+ *   2. 按折射率（IOR）用斯涅尔定律逐点算出光线穿过厚玻璃后的偏移量 → 折射剖面
+ *   3. 把剖面沿圆角矩形边缘带（bezel）铺开，编码成 feDisplacementMap 用的位移贴图
+ *      （中心 128 = 不位移，越靠边偏移越强 → 只折射边缘，中间保持清晰）
+ *   4. 再生成一张沿光照方向（左上 / 右下）的边缘高光贴图，叠在折射结果上做镜面反光
+ *   5. 整条链（轻模糊 + 折射 + 轻提饱和 + 高光）塞进一个 SVG filter，由 backdrop-filter 引用
  *
  * 关键点：feDisplacementMap 的位移量 = (通道值/255 - 0.5) * scale
- *        所以中心 128 天然不产生位移，这正是「中间不折射」的来源。
+ *
+ * WebKit（iPhone WKWebView）不支持 backdrop-filter 里的 url(#svg)，
+ * 会退回「原生轻模糊 + CSS 光泽/内阴影」，由 style.css 里的 html.lg-webkit 规则配合出玻璃质感。
  */
 
 (function (global) {
@@ -47,71 +50,132 @@
     return defsRoot;
   }
 
-  /** 圆角矩形的有向距离：负数在内部，0 在边界，正数在外部 */
-  function sdRoundRect(x, y, w, h, r) {
-    const qx = Math.abs(x - w / 2) - (w / 2 - r);
-    const qy = Math.abs(y - h / 2) - (h / 2 - r);
-    const ax = Math.max(qx, 0);
-    const ay = Math.max(qy, 0);
-    return Math.hypot(ax, ay) + Math.min(Math.max(qx, qy), 0) - r;
+  /* ===================== 物理折射贴图 ===================== */
+
+  /** 凸超椭圆（squircle）边缘高度函数：x∈[0,1] 从边缘到内部，返回 0→1 的高度 */
+  const surfaceHeight = (x) =>
+    Math.pow(1 - Math.pow(1 - Math.min(Math.max(x, 0), 1), 4), 0.25);
+
+  /** 按厚度 / 边缘带宽度 / 折射率计算折射剖面（单位：像素偏移） */
+  function refractionProfile(thickness, bezelWidth, ior, samples) {
+    const eta = 1 / ior;
+    const refract = (nx, ny) => {
+      const dot = ny;
+      const k = 1 - eta * eta * (1 - dot * dot);
+      if (k < 0) return null;
+      const sq = Math.sqrt(k);
+      return [-(eta * dot + sq) * nx, eta - (eta * dot + sq) * ny];
+    };
+    const profile = new Float64Array(samples);
+    for (let i = 0; i < samples; i++) {
+      const x = i / samples;
+      const y = surfaceHeight(x);
+      const dx = x < 1 ? 0.0001 : -0.0001;
+      const deriv = (surfaceHeight(x + dx) - y) / dx;
+      const mag = Math.sqrt(deriv * deriv + 1) || 1;
+      const ref = refract(-deriv / mag, -1 / mag);
+      if (!ref) {
+        profile[i] = 0;
+        continue;
+      }
+      profile[i] = ref[0] * ((y * bezelWidth + thickness) / ref[1]);
+    }
+    return profile;
   }
 
   /**
-   * 生成法线贴图 dataURL
-   * @param {number} w 宽
-   * @param {number} h 高
-   * @param {number} radius 圆角
-   * @param {number} band 折射带宽度（px），只有这条边缘带内的像素会被位移
+   * 生成位移贴图 + 高光贴图（一次遍历同时产出两张，结果按尺寸/参数缓存）
+   * @returns {{dispUrl:string, specUrl:string, maxDisp:number}}
    */
-  function buildNormalMap(w, h, radius, band) {
-    const key = `${w}x${h}x${radius}x${band}`;
+  function buildGlassMaps(w, h, radius, bezelWidth, thickness, ior, angle) {
+    const key = `gm:${w}x${h}x${radius}x${bezelWidth}x${thickness}x${ior}`;
     if (mapCache.has(key)) return mapCache.get(key);
 
-    const canvas = document.createElement('canvas');
-    canvas.width = Math.max(1, Math.round(w));
-    canvas.height = Math.max(1, Math.round(h));
-    const ctx = canvas.getContext('2d');
-    const image = ctx.createImageData(canvas.width, canvas.height);
-    const data = image.data;
+    const r = Math.max(1, Math.min(radius, w / 2, h / 2));
+    const bw = Math.max(1, Math.min(bezelWidth, r - 1, Math.min(w, h) / 2 - 1));
+    const profile = refractionProfile(thickness, bw, ior, 128);
+    let maxDisp = 0;
+    for (let i = 0; i < profile.length; i++) {
+      const a = Math.abs(profile[i]);
+      if (a > maxDisp) maxDisp = a;
+    }
+    if (!maxDisp) maxDisp = 1;
 
-    const r = Math.min(radius, Math.min(w, h) / 2);
-    const eps = 0.75;
+    const c1 = document.createElement('canvas');
+    c1.width = w;
+    c1.height = h;
+    const ctx1 = c1.getContext('2d');
+    const img1 = ctx1.createImageData(w, h);
+    const d1 = img1.data;
+    for (let i = 0; i < d1.length; i += 4) {
+      d1[i] = 128;
+      d1[i + 1] = 128;
+      d1[i + 2] = 0;
+      d1[i + 3] = 255;
+    }
+    const c2 = document.createElement('canvas');
+    c2.width = w;
+    c2.height = h;
+    const ctx2 = c2.getContext('2d');
+    const img2 = ctx2.createImageData(w, h);
+    const d2 = img2.data;
 
-    for (let y = 0; y < canvas.height; y++) {
-      for (let x = 0; x < canvas.width; x++) {
-        const px = x + 0.5;
-        const py = y + 0.5;
+    const rSq = r * r;
+    const r1Sq = (r + 1) * (r + 1);
+    const rBSq = Math.max(r - bw, 0) ** 2;
+    const wB = w - r * 2;
+    const hB = h - r * 2;
+    const S = profile.length;
+    const sv0 = Math.cos(angle);
+    const sv1 = Math.sin(angle);
 
-        const d = sdRoundRect(px, py, w, h, r);
+    for (let y1 = 0; y1 < h; y1++) {
+      const y = y1 < r ? y1 - r : y1 >= h - r ? y1 - r - hB : 0;
+      const y2 = y * y;
+      for (let x1 = 0; x1 < w; x1++) {
+        const x = x1 < r ? x1 - r : x1 >= w - r ? x1 - r - wB : 0;
+        const dSq = x * x + y2;
+        if (dSq > r1Sq || dSq < rBSq) continue;
+        const dist = Math.sqrt(dSq);
+        if (dist === 0) continue;
+        const op = dSq < rSq ? 1 : 1 - (dist - r);
+        if (op <= 0) continue;
+        const idx = (y1 * w + x1) * 4;
 
-        // 边缘带内权重：边界处为 1，向内 band 像素线性衰减到 0
-        let k = 1 - Math.min(Math.max(-d / band, 0), 1);
-        k = k * k; // 平方让衰减更自然，边界更锐利
+        // 位移贴图：边缘法线方向 × 折射剖面偏移
+        const cos = x / dist;
+        const sin = y / dist;
+        const bi = Math.min((((r - dist) / bw) * S) | 0, S - 1);
+        const disp = profile[bi] || 0;
+        d1[idx] = (128 - ((cos * disp) / maxDisp) * 127 * op + 0.5) | 0;
+        d1[idx + 1] = (128 - ((sin * disp) / maxDisp) * 127 * op + 0.5) | 0;
 
-        let nx = 0;
-        let ny = 0;
-        if (k > 0.001) {
-          const dx =
-            sdRoundRect(px + eps, py, w, h, r) - sdRoundRect(px - eps, py, w, h, r);
-          const dy =
-            sdRoundRect(px, py + eps, w, h, r) - sdRoundRect(px, py - eps, w, h, r);
-          const len = Math.hypot(dx, dy) || 1;
-          nx = (dx / len) * k;
-          ny = (dy / len) * k;
+        // 高光贴图：沿光照方向（默认左上 / 右下）的边缘镜面反光
+        const scos = x / dist;
+        const ssin = -y / dist;
+        const dot = Math.abs(scos * sv0 + ssin * sv1);
+        const fromSide = r - dist;
+        const edge = Math.sqrt(Math.max(0, 1 - (1 - fromSide) ** 2));
+        const coeff = dot * edge;
+        if (coeff > 0.004) {
+          const col = (255 * coeff) | 0;
+          d2[idx] = col;
+          d2[idx + 1] = col;
+          d2[idx + 2] = col;
+          d2[idx + 3] = (col * coeff * op) | 0;
         }
-
-        const i = (y * canvas.width + x) * 4;
-        data[i] = 128 + nx * 127;
-        data[i + 1] = 128 + ny * 127;
-        data[i + 2] = 128;
-        data[i + 3] = 255;
       }
     }
 
-    ctx.putImageData(image, 0, 0);
-    const url = canvas.toDataURL('image/png');
-    mapCache.set(key, url);
-    return url;
+    ctx1.putImageData(img1, 0, 0);
+    ctx2.putImageData(img2, 0, 0);
+    const result = {
+      dispUrl: c1.toDataURL('image/png'),
+      specUrl: c2.toDataURL('image/png'),
+      maxDisp,
+    };
+    mapCache.set(key, result);
+    return result;
   }
 
   /**
@@ -120,10 +184,12 @@
    * @param {object} options
    *   radius    圆角（px），需与 CSS 一致
    *   band      折射带宽度（px），默认 14
-   *   scale     折射强度（px），默认 18
    *   blur      背景模糊（px），默认 6
-   *   saturate  饱和度，默认 1.6
-   *   brightness 亮度，默认 1.05
+   *   saturate  饱和度，默认 1.12
+   *   brightness 亮度，默认 1.06
+   *   thickness 玻璃厚度（px），默认 34
+   *   ior       折射率，默认 1.9
+   *   specular  边缘高光强度，默认 0.42
    */
   function install(el, options = {}) {
     const style = getComputedStyle(el);
@@ -132,25 +198,22 @@
         ? options.radius
         : parseFloat(style.borderTopLeftRadius) || 20;
     const band = options.band ?? 14;
-    const scale = options.scale ?? 18;
     const blur = options.blur ?? 6;
     const saturate = options.saturate ?? 1.12;
     const brightness = options.brightness ?? 1.06;
+    const thickness = options.thickness ?? 34;
+    const ior = options.ior ?? 1.9;
+    const specOpacity = options.specular ?? 0.42;
 
     const apply = () => {
       const w = el.offsetWidth;
       const h = el.offsetHeight;
       if (!w || !h) return;
 
-      const blurPart = `blur(${blur}px) saturate(${saturate}) brightness(${brightness})`;
-
-      // Safari / WKWebView：跳过 SDF 贴图和 SVG 滤镜，直接用原生 backdrop blur。
-      // 注意：数据里的 blur 是给 Chromium 的位移滤镜配套的（2~10px），
-      // WebKit 没有边缘折射，给一个略强于原始值的模糊（4~16px）保持「通透但柔化」的观感，
-      // 不做过厚的磨砂，尽量贴近参考实现的清透配方。
+      // Safari / WKWebView：跳过位移贴图和 SVG 滤镜，直接用原生 backdrop blur。
+      // 数据里的 blur 是给 Chromium 的折射滤镜配套的（2~10px）；
+      // WebKit 没有边缘折射，用同级轻模糊保持背景清晰，再靠 CSS 光泽/内阴影出玻璃质感。
       if (!SUPPORTS_SVG_BACKDROP) {
-        // 和电脑版同样的轻模糊（电脑版 data-blur 2~6px）：iPhone 不做重度磨砂，
-        // 背景壁纸完整可辨，只靠 .glass-bg 的白色浓度 + 白色切面高光出玻璃质感。
         const wbBlur = Math.min(10, Math.max(2, blur * 1.2));
         const wbPart = `blur(${wbBlur}px) saturate(108%) brightness(1.05)`;
         el.style.webkitBackdropFilter = wbPart;
@@ -159,39 +222,91 @@
         return;
       }
 
-      const mapUrl = buildNormalMap(w, h, radius, band);
+      // 物理折射参数
+      const bezel = Math.max(
+        4,
+        Math.min(
+          Math.round(band * 1.5),
+          Math.floor(Math.min(w, h) / 2) - 1,
+          Math.round(radius)
+        )
+      );
+      const maps = buildGlassMaps(w, h, radius, bezel, thickness, ior, Math.PI * 0.75);
+      const scale = maps.maxDisp;
+      // backdrop-filter 里的 SVG 高斯模糊观感比 CSS blur 重得多，这里取很小值：只柔化边缘锯齿，背景保持清晰
+      const filterBlur = Math.min(0.45, Math.max(0.06, blur * 0.08));
       const id = `lg-filter-${++counter}`;
 
-      const filter = document.createElementNS(SVG_NS, 'filter');
-      filter.setAttribute('id', id);
-      filter.setAttribute('x', '0');
-      filter.setAttribute('y', '0');
-      filter.setAttribute('width', '100%');
-      filter.setAttribute('height', '100%');
-      filter.setAttribute('color-interpolation-filters', 'sRGB');
+      const mk = (tag, attrs) => {
+        const node = document.createElementNS(SVG_NS, tag);
+        for (const k in attrs) node.setAttribute(k, attrs[k]);
+        return node;
+      };
 
-      const feImage = document.createElementNS(SVG_NS, 'feImage');
-      feImage.setAttribute('href', mapUrl);
-      feImage.setAttribute('x', '0');
-      feImage.setAttribute('y', '0');
-      feImage.setAttribute('width', String(w));
-      feImage.setAttribute('height', String(h));
-      feImage.setAttribute('preserveAspectRatio', 'none');
-      feImage.setAttribute('result', 'map');
+      const filter = mk('filter', {
+        id,
+        x: '0%',
+        y: '0%',
+        width: '100%',
+        height: '100%',
+        'color-interpolation-filters': 'sRGB',
+      });
 
-      const feDisp = document.createElementNS(SVG_NS, 'feDisplacementMap');
-      feDisp.setAttribute('in', 'SourceGraphic');
-      feDisp.setAttribute('in2', 'map');
-      feDisp.setAttribute('scale', String(scale));
-      feDisp.setAttribute('xChannelSelector', 'R');
-      feDisp.setAttribute('yChannelSelector', 'G');
+      // 1) 极轻模糊（保留清晰度）
+      const feBlur = mk('feGaussianBlur', {
+        in: 'SourceGraphic',
+        stdDeviation: String(filterBlur),
+        result: 'blurred',
+      });
+      // 2) 位移折射：边缘把背景弯折进来，中心不动
+      const feDispMap = mk('feImage', {
+        href: maps.dispUrl,
+        x: '0',
+        y: '0',
+        width: String(w),
+        height: String(h),
+        preserveAspectRatio: 'none',
+        result: 'disp_map',
+      });
+      const feDisp = mk('feDisplacementMap', {
+        in: 'blurred',
+        in2: 'disp_map',
+        scale: String(scale),
+        xChannelSelector: 'R',
+        yChannelSelector: 'G',
+        result: 'displaced',
+      });
+      // 3) 轻微提饱和，让透过玻璃的颜色更通透
+      const feSat = mk('feColorMatrix', {
+        in: 'displaced',
+        type: 'saturate',
+        values: String(Math.max(1, saturate)),
+        result: 'displaced_sat',
+      });
+      // 4) 边缘镜面高光贴图叠加
+      const feSpecMap = mk('feImage', {
+        href: maps.specUrl,
+        x: '0',
+        y: '0',
+        width: String(w),
+        height: String(h),
+        preserveAspectRatio: 'none',
+        result: 'spec_layer',
+      });
+      const feFade = mk('feComponentTransfer', { in: 'spec_layer', result: 'spec_faded' });
+      feFade.appendChild(mk('feFuncA', { type: 'linear', slope: String(specOpacity) }));
+      const feOver = mk('feComposite', {
+        in: 'spec_faded',
+        in2: 'displaced_sat',
+        operator: 'over',
+      });
 
-      filter.append(feImage, feDisp);
+      filter.append(feBlur, feDispMap, feDisp, feSat, feSpecMap, feFade, feOver);
       ensureDefs().appendChild(filter);
 
-      el.style.backdropFilter =
-        `blur(${blur}px) saturate(${saturate}) brightness(${brightness}) url(#${id})`;
-      el.style.webkitBackdropFilter = blurPart;
+      // 整条滤镜链（模糊 + 折射 + 高光）都在 SVG filter 里，backdrop 只引用它
+      el.style.backdropFilter = `url(#${id})`;
+      el.style.webkitBackdropFilter = `blur(${blur}px) saturate(${saturate}) brightness(${brightness})`;
       el.dataset.lgFilter = id;
     };
 
@@ -219,7 +334,7 @@
         el.style.backdropFilter = '';
         el.style.webkitBackdropFilter = '';
         delete el.dataset.lgFilter;
-      }
+      },
     };
   }
 
@@ -412,9 +527,9 @@
         el.removeEventListener('pointerup', onUp);
         el.removeEventListener('pointerleave', onUp);
         el.removeEventListener('pointercancel', onUp);
-      }
+      },
     };
   }
 
-  global.LiquidGlass = { install, buildNormalMap, installDroplet, buildBumpMap };
+  global.LiquidGlass = { install, buildGlassMaps, installDroplet, buildBumpMap };
 })(window);

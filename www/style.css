@@ -218,8 +218,9 @@ html.effects-tilt .entry-item.tilting {
   border-radius: 16px;
   overflow: hidden;
   box-shadow:
-    0 18px 50px rgba(31, 41, 55, 0.14),
-    0 2px 8px rgba(31, 41, 55, 0.07);
+    0 22px 58px rgba(20, 22, 28, 0.16),
+    0 5px 14px rgba(20, 22, 28, 0.08),
+    0 1px 2px rgba(20, 22, 28, 0.06);
 }
 
 /* 边缘折射环：只在最外圈 5px 形成一圈「透镜」。
@@ -254,11 +255,15 @@ html.effects-tilt .entry-item.tilting {
   border-radius: inherit;
   pointer-events: none;
   z-index: 2;
+  /* 玻璃的厚度与立体感：1px 亮圈 + 左上切面高光 + 右下反光 + 内侧柔光 + 底部一道很淡的厚度暗影 */
   box-shadow:
-    inset 1px 1px 0 0 rgba(255, 255, 255, 0.55),
-    inset -1px -1px 0 0 rgba(255, 255, 255, 0.62),
-    inset 2px 2px 6px 2px rgba(255, 255, 255, 0.20),
-    inset -2px -2px 4px -1px rgba(255, 255, 255, 0.20);
+    inset 0 0 0 1px rgba(255, 255, 255, 0.72),
+    inset 1.5px 1.5px 0 0 rgba(255, 255, 255, 0.86),
+    inset -1.5px -1.5px 0 0 rgba(255, 255, 255, 0.48),
+    inset 2px 2px 8px 2px rgba(255, 255, 255, 0.24),
+    inset -2px -2px 6px -1px rgba(255, 255, 255, 0.18),
+    inset 0 0 22px -6px rgba(255, 255, 255, 0.50),
+    inset 0 -14px 24px -18px rgba(0, 0, 0, 0.14);
 }
 
 /* 底纹必须画在滤镜元素自己身上：
@@ -324,6 +329,20 @@ html.effects-tilt .entry-item.tilting {
 html.lg-webkit .glass::before {
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
+  padding: 0;
+  -webkit-mask: none;
+  mask: none;
+  /* iPhone 没有 SVG 折射：用左上 / 右下两道斜向镜面光泽 + 切面高光模拟厚玻璃边缘反光 */
+  background:
+    linear-gradient(138deg,
+      rgba(255, 255, 255, 0.58) 0%,
+      rgba(255, 255, 255, 0.20) 6%,
+      rgba(255, 255, 255, 0.06) 13%,
+      transparent 28%),
+    linear-gradient(318deg,
+      rgba(255, 255, 255, 0.42) 0%,
+      rgba(255, 255, 255, 0.12) 8%,
+      transparent 22%);
 }
 html.lg-webkit .lg-spec {
   mix-blend-mode: normal;
@@ -338,7 +357,27 @@ html.lg-webkit .lg-spec {
    再叠一层 backdrop 没有视觉收益却多一次全屏重采样；折射环同理。 */
 html.lg-webkit .tabbar-bg::before,
 html.lg-webkit .tab-pill { -webkit-backdrop-filter: none; backdrop-filter: none; }
-html.lg-webkit .glass-orb::before { -webkit-backdrop-filter: none; backdrop-filter: none; }
+html.lg-webkit .tabbar-bg::before {
+  padding: 0;
+  -webkit-mask: none;
+  mask: none;
+  /* 胶囊是扁长形，斜向渐变会被拉成贯穿全宽的硬条带；
+     改用顶部柔光 + 左上/右下角落高光，更接近真玻璃的弧面反光 */
+  background:
+    radial-gradient(58% 130% at 6% 0%, rgba(255, 255, 255, 0.58) 0%, rgba(255, 255, 255, 0.14) 34%, transparent 62%),
+    radial-gradient(46% 120% at 96% 100%, rgba(255, 255, 255, 0.34) 0%, transparent 58%),
+    linear-gradient(180deg, rgba(255, 255, 255, 0.26) 0%, rgba(255, 255, 255, 0.04) 38%, transparent 62%);
+}
+html.lg-webkit .glass-orb::before {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  padding: 0;
+  -webkit-mask: none;
+  mask: none;
+  background:
+    radial-gradient(120% 120% at 28% 20%, rgba(255, 255, 255, 0.72) 0%, rgba(255, 255, 255, 0.16) 26%, transparent 46%),
+    radial-gradient(120% 120% at 78% 88%, rgba(255, 255, 255, 0.34) 0%, transparent 34%);
+}
 
 /* ============ 液态玻璃触控互动（水滴） ============ */
 
