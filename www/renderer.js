@@ -109,10 +109,14 @@ function applyGlassAlpha(value) {
   // 这样玻璃可以很通透，字体在任何壁纸上都保持清晰。
   document.documentElement.classList.toggle('glass-lowalpha', alpha < 0.45);
 
-  // 抽屉（设置 / 邮箱）玻璃浓度联动：用户调得越透，抽屉也越透。
-  // 范围 0.55–0.80，配合 backdrop-filter 强磨砂，玻璃既通透、文字又压得住。
-  const drawerAlpha = Math.round((0.20 + ((alpha - 0.08) / 0.80) * 0.68) * 100) / 100;
+  // 抽屉（设置 / 邮箱）玻璃浓度联动：和面板同一套逻辑，调多少就是多少。
+  // 范围 0.10–0.80：8% 时只有 10% 白（几乎全透，能看清背后壁纸），88% 时 80% 白（磨砂）。
+  const drawerAlpha = Math.round((0.10 + ((alpha - 0.08) / 0.80) * 0.70) * 100) / 100;
   document.documentElement.style.setProperty('--drawer-alpha', String(drawerAlpha));
+  // 抽屉模糊随浓度联动：低浓度约 9px（壁纸色块清晰可辨，同时把背后列表文字糊掉、避免重影），
+  // 高浓度约 15px（磨砂）
+  const drawerBlur = Math.round((9 + drawerAlpha * 7) * 10) / 10;
+  document.documentElement.style.setProperty('--drawer-blur', `${drawerBlur}px`);
 
   try {
     // 缓存到本地，这样锁屏界面在解锁前也能用上次的透明度

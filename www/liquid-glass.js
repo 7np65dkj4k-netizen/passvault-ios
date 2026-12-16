@@ -149,8 +149,10 @@
       // WebKit 没有边缘折射，给一个略强于原始值的模糊（4~16px）保持「通透但柔化」的观感，
       // 不做过厚的磨砂，尽量贴近参考实现的清透配方。
       if (!SUPPORTS_SVG_BACKDROP) {
-        const wbBlur = Math.min(16, Math.max(4, blur * 1.8));
-        const wbPart = `blur(${wbBlur}px) saturate(110%) brightness(1.06)`;
+        // 和电脑版同样的轻模糊（电脑版 data-blur 2~6px）：iPhone 不做重度磨砂，
+        // 背景壁纸完整可辨，只靠 .glass-bg 的白色浓度 + 白色切面高光出玻璃质感。
+        const wbBlur = Math.min(10, Math.max(2, blur * 1.2));
+        const wbPart = `blur(${wbBlur}px) saturate(108%) brightness(1.05)`;
         el.style.webkitBackdropFilter = wbPart;
         el.style.backdropFilter = wbPart;
         el.dataset.lgFallback = '1';
