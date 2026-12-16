@@ -338,6 +338,282 @@
     };
   }
 
+  /* ===================== 圆形凸透镜（玻璃珠） ===================== */
+
+  /**
+   * 圆形凸透镜贴图：把一颗圆球做成实心玻璃珠（参考 CodePen「Liquid Glass」的圆球效果）。
+   * 对半径 r∈[0,1] 的半球面：
+   *   - 入射角 θi = asin(r)（越靠边缘法线越倾斜）
+   *   - 斯涅尔定律：θt = asin(r / ior)
+   *   - 偏折角 δ = θi - θt，像方偏移 d = thickness * tan(δ)（边缘急剧增大 → 背景被放大/卷曲）
+   * 同时生成一张边缘高光贴图：左上主高光斑 + 右下补光 + 一圈亮边。
+   * 位移贴图中心 128（不偏移），向外按径向把背景「拉向圆心」形成放大镜观感。
+   */
+  function buildLensMaps(w, h, thickness, ior, angle) {
+    const key = `lm:${w}x${h}x${thickness}x${ior}`;
+    if (mapCache.has(key)) return mapCache.get(key);
+
+    const R = Math.min(w, h) / 2;
+    const cx = w / 2;
+    const cy = h / 2;
+    const S = 256;
+    const profile = new Float64Array(S);
+    let maxDisp = 0;
+    for (let i = 0; i < S; i++) {
+      const r = Math.min(0.995, i / (S - 1));
+      const ti = Math.asin(r);
+      const tt = Math.asin(Math.min(1, r / ior));
+      const d = thickness * Math.tan(ti - tt);
+      profile[i] = d;
+      if (d > maxDisp) maxDisp = d;
+    }
+    if (!maxDisp) maxDisp = 1;
+
+    const c1 = document.createElement('canvas');
+    c1.width = w;
+    c1.height = h;
+    const ctx1 = c1.getContext('2d');
+    const img1 = ctx1.createImageData(w, h);
+    const d1 = img1.data;
+    for (let i = 0; i < d1.length; i += 4) {
+      d1[i] = 128;
+      d1[i + 1] = 128;
+      d1[i + 2] = 0;
+      d1[i + 3] = 255;
+    }
+    const c2 = document.createElement('canvas');
+    c2.width = w;
+    c2.height = h;
+    const ctx2 = c2.getContext('2d');
+    const img2 = ctx2.createImageData(w, h);
+    const d2 = img2.data;
+
+    const sv0 = Math.cos(angle);
+    const sv1 = Math.sin(angle);
+
+    for (let y1 = 0; y1 < h; y1++) {
+      const dy = y1 + 0.5 - cy;
+      for (let x1 = 0; x1 < w; x1++) {
+        const dx = x1 + 0.5 - cx;
+        const dist = Math.hypot(dx, dy);
+        const r = dist / R;
+        if (r >= 1 || dist === 0) continue;
+        const op = Math.min(1, ((1 - r) * R) / 1.2);
+        if (op <= 0) continue;
+        const idx = (y1 * w + x1) * 4;
+        const cos = dx / dist;
+        const sin = dy / dist;
+
+        // 位移贴图：沿径向朝圆心采样（放大），边缘偏移最强
+        const bi = Math.min(S - 1, (r * (S - 1)) | 0);
+        const disp = profile[bi] || 0;
+        const vx = 128 - ((cos * disp) / maxDisp) * 127 * op;
+        const vy = 128 - ((sin * disp) / maxDisp) * 127 * op;
+        d1[idx] = Math.max(0, Math.min(255, vx + 0.5)) | 0;
+        d1[idx + 1] = Math.max(0, Math.min(255, vy + 0.5)) | 0;
+
+        // 高光贴图：左上主高光斑 + 右下小补光 + 边缘亮环（沿主光方向更亮）
+        const dirDot = cos * sv0 + sin * sv1;
+        const rimT = Math.max(0, (r - 0.68) / 0.32);
+        const rim = Math.pow(rimT, 2.4) * (0.22 + 0.78 * Math.pow(Math.max(0, dirDot), 1.5));
+        const g1x = dx / R + 0.38;
+        const g1y = dy / R + 0.42;
+        const gloss1 = Math.exp(-(g1x * g1x + g1y * g1y) / 0.045) * 0.85;
+        const g2x = dx / R - 0.34;
+        const g2y = dy / R - 0.4;
+        const gloss2 = Math.exp(-(g2x * g2x + g2y * g2y) / 0.02) * 0.34;
+        const coeff = Math.min(1, rim + gloss1 + gloss2);
+        if (coeff > 0.004) {
+          const col = (255 * coeff) | 0;
+          d2[idx] = col;
+          d2[idx + 1] = col;
+          d2[idx + 2] = col;
+          d2[idx + 3] = (col * coeff * op) | 0;
+        }
+      }
+    }
+
+    ctx1.putImageData(img1, 0, 0);
+    ctx2.putImageData(img2, 0, 0);
+    const result = {
+      dispUrl: c1.toDataURL('image/png'),
+      specUrl: c2.toDataURL('image/png'),
+      maxDisp,
+    };
+    mapCache.set(key, result);
+    return result;
+  }
+
+  /**
+   * 给圆形按钮 / 水滴装上「玻璃珠透镜」：
+   *   - Chromium：backdrop-filter: url(#id) 做真实圆形折射（边缘背景被放大卷曲），
+   *     悬停 / 按下时位移量弹性放大到 bulge 倍（参考 CodePen 的 1 → 1.4 动画）
+   *   - WebKit（iPhone）：不建 SVG 滤镜，只标记 data-lg-lens="webkit"，
+   *     玻璃珠观感由 style.css 的径向高光 + 亮边环 + 原生模糊承担
+   * @param {HTMLElement} el
+   * @param {object} options thickness 球面厚度(px)、ior 折射率、blur 极轻模糊、
+   *                         saturate 饱和度、specular 高光强度、bulge 悬停/按下放大倍数
+   */
+  function installLens(el, options = {}) {
+    if (!SUPPORTS_SVG_BACKDROP) {
+      el.dataset.lgLens = 'webkit';
+      return {
+        destroy() {
+          delete el.dataset.lgLens;
+        },
+      };
+    }
+
+    const thickness = options.thickness ?? 16;
+    const ior = options.ior ?? 1.6;
+    const blur = options.blur ?? 0.22;
+    const saturate = options.saturate ?? 1.22;
+    const specular = options.specular ?? 0.72;
+    const bulge = options.bulge ?? 1.38;
+    const angle = options.angle ?? Math.PI * 0.75;
+
+    let filterEl = null;
+    let feDisp = null;
+    let baseScale = 1;
+    let cur = 1;
+    let target = 1;
+    let raf = 0;
+    let lastT = 0;
+
+    const step = (now) => {
+      const dt = Math.min(0.05, (now - lastT) / 1000 || 0.016);
+      lastT = now;
+      cur += (target - cur) * Math.min(1, dt * 16);
+      if (Math.abs(target - cur) < 0.004) cur = target;
+      if (feDisp) feDisp.setAttribute('scale', (baseScale * cur).toFixed(2));
+      if (cur !== target) raf = requestAnimationFrame(step);
+      else raf = 0;
+    };
+    const animateTo = (t) => {
+      target = t;
+      if (!feDisp) return;
+      if (!raf) {
+        lastT = performance.now();
+        raf = requestAnimationFrame(step);
+      }
+    };
+
+    const apply = () => {
+      const w = el.offsetWidth;
+      const h = el.offsetHeight;
+      if (!w || !h) return; // 隐藏中：等 ResizeObserver 在显示时再建
+
+      const id = `lg-lens-${++counter}`;
+      const maps = buildLensMaps(w, h, thickness, ior, angle);
+      // 贴图里 127/255 ≈ 0.5，feDisplacementMap 实际位移 = (值/255-0.5)*scale，
+      // 所以 scale 取 2*maxDisp 让边缘实际位移正好等于物理偏移量
+      baseScale = maps.maxDisp * 2;
+
+      const mk = (tag, attrs) => {
+        const node = document.createElementNS(SVG_NS, tag);
+        for (const k in attrs) node.setAttribute(k, attrs[k]);
+        return node;
+      };
+      const filter = mk('filter', {
+        id,
+        x: '0%',
+        y: '0%',
+        width: '100%',
+        height: '100%',
+        'color-interpolation-filters': 'sRGB',
+      });
+      const feBlur = mk('feGaussianBlur', {
+        in: 'SourceGraphic',
+        stdDeviation: String(blur),
+        result: 'blurred',
+      });
+      const feDispMap = mk('feImage', {
+        href: maps.dispUrl,
+        x: '0',
+        y: '0',
+        width: String(w),
+        height: String(h),
+        preserveAspectRatio: 'none',
+        result: 'lens_map',
+      });
+      feDisp = mk('feDisplacementMap', {
+        in: 'blurred',
+        in2: 'lens_map',
+        scale: (baseScale * cur).toFixed(2),
+        xChannelSelector: 'R',
+        yChannelSelector: 'G',
+        result: 'lensed',
+      });
+      const feSat = mk('feColorMatrix', {
+        in: 'lensed',
+        type: 'saturate',
+        values: String(Math.max(1, saturate)),
+        result: 'lensed_sat',
+      });
+      const feSpecMap = mk('feImage', {
+        href: maps.specUrl,
+        x: '0',
+        y: '0',
+        width: String(w),
+        height: String(h),
+        preserveAspectRatio: 'none',
+        result: 'spec_layer',
+      });
+      const feFade = mk('feComponentTransfer', { in: 'spec_layer', result: 'spec_faded' });
+      feFade.appendChild(mk('feFuncA', { type: 'linear', slope: String(specular) }));
+      const feOver = mk('feComposite', {
+        in: 'spec_faded',
+        in2: 'lensed_sat',
+        operator: 'over',
+      });
+      filter.append(feBlur, feDispMap, feDisp, feSat, feSpecMap, feFade, feOver);
+
+      if (filterEl) filterEl.remove();
+      ensureDefs().appendChild(filter);
+      filterEl = filter;
+      el.style.backdropFilter = `url(#${id})`;
+      el.dataset.lgLensFilter = id;
+    };
+
+    apply();
+
+    if (typeof ResizeObserver !== 'undefined') {
+      let last = `${el.offsetWidth}x${el.offsetHeight}`;
+      const ro = new ResizeObserver(() => {
+        const now = `${el.offsetWidth}x${el.offsetHeight}`;
+        if (now === last) return;
+        last = now;
+        apply();
+      });
+      ro.observe(el);
+      el._lgLensObserver = ro;
+    }
+
+    const onEnter = () => animateTo(bulge);
+    const onLeave = () => animateTo(1);
+    const onUp = () => animateTo(el.matches(':hover') ? bulge : 1);
+    el.addEventListener('pointerenter', onEnter);
+    el.addEventListener('pointerdown', onEnter);
+    el.addEventListener('pointerleave', onLeave);
+    el.addEventListener('pointercancel', onLeave);
+    el.addEventListener('pointerup', onUp);
+
+    return {
+      destroy() {
+        if (filterEl) filterEl.remove();
+        if (raf) cancelAnimationFrame(raf);
+        el._lgLensObserver?.disconnect();
+        el.style.backdropFilter = '';
+        delete el.dataset.lgLensFilter;
+        el.removeEventListener('pointerenter', onEnter);
+        el.removeEventListener('pointerdown', onEnter);
+        el.removeEventListener('pointerleave', onLeave);
+        el.removeEventListener('pointercancel', onLeave);
+        el.removeEventListener('pointerup', onUp);
+      },
+    };
+  }
+
   /**
    * 生成径向凸起（水滴）法线贴图：中心指向外，边缘衰减到 0。
    * 喂给 feDisplacementMap 后，指针下方会形成一个局部放大/弯曲的「水珠」。
@@ -531,5 +807,5 @@
     };
   }
 
-  global.LiquidGlass = { install, buildGlassMaps, installDroplet, buildBumpMap };
+  global.LiquidGlass = { install, buildGlassMaps, installLens, buildLensMaps, installDroplet, buildBumpMap };
 })(window);

@@ -2184,8 +2184,52 @@ html.kb-open .lock-brand .logo { animation: none; }
       0 2px 8px rgba(31, 41, 55, 0.07);
   }
   .list-inner { padding-top: 0; }
-  .list-head { padding: 10px 12px 8px; gap: 8px; align-items: center; }
-  .search-wrap input { height: 42px; padding-left: 34px; }
+  .list-head { padding: 10px 12px 10px; gap: 9px; align-items: center; }
+  /* 新建入口统一用左下角可拖动的水滴，右上角 + 只在桌面端保留 */
+  .list-head #btn-new { display: none; }
+  /* 搜索栏：磨砂毛玻璃胶囊（更透、更圆） */
+  .search-wrap {
+    border-radius: 999px;
+    background: linear-gradient(180deg,
+      rgba(255, 255, 255, 0.30) 0%,
+      rgba(255, 255, 255, 0.11) 52%,
+      rgba(255, 255, 255, 0.16) 100%);
+    -webkit-backdrop-filter: blur(18px) saturate(140%) brightness(1.06);
+    backdrop-filter: blur(18px) saturate(140%) brightness(1.06);
+    box-shadow:
+      inset 0 0 0 1px rgba(255, 255, 255, 0.62),
+      inset 0 1.5px 0 0 rgba(255, 255, 255, 0.86),
+      inset 2px 2px 8px 2px rgba(255, 255, 255, 0.24),
+      inset -2px -2px 6px -1px rgba(255, 255, 255, 0.16),
+      0 4px 12px rgba(20, 22, 28, 0.06);
+    transition: background 0.25s ease, box-shadow 0.25s ease;
+  }
+  .search-wrap svg { left: 14px; }
+  .search-wrap input {
+    height: 44px;
+    padding: 0 16px 0 38px;
+    font-size: 15px;
+    background: transparent;
+    border: none;
+    border-radius: 999px;
+    box-shadow: none;
+  }
+  .search-wrap input:focus {
+    background: transparent;
+    border: none;
+    box-shadow: none;
+  }
+  .search-wrap:focus-within {
+    background: linear-gradient(180deg,
+      rgba(255, 255, 255, 0.42) 0%,
+      rgba(255, 255, 255, 0.18) 52%,
+      rgba(255, 255, 255, 0.24) 100%);
+    box-shadow:
+      inset 0 0 0 1.5px rgba(255, 255, 255, 0.92),
+      inset 0 1.5px 0 0 rgba(255, 255, 255, 0.96),
+      0 0 0 4px rgba(255, 255, 255, 0.26),
+      0 6px 16px rgba(20, 22, 28, 0.08);
+  }
   .entry-list {
     padding: 0 8px 16px;
     -webkit-overflow-scrolling: touch;
@@ -2197,31 +2241,46 @@ html.kb-open .lock-brand .logo { animation: none; }
   .avatar { width: 38px; height: 38px; font-size: 15px; border-radius: 11px; }
   .mobile-menu { display: inline-flex; }
 
-  /* ---------- 侧栏：改为左侧滑出抽屉 ---------- */
+  /* ---------- 侧栏：悬浮液态玻璃胶囊（和底部状态栏同款配方） ---------- */
   .sidebar {
     position: fixed;
-    top: 0;
-    left: 0;
-    bottom: 0;
-    width: min(80vw, 300px);
+    top: calc(env(safe-area-inset-top) + 8px);
+    left: 8px;
+    bottom: calc(90px + env(safe-area-inset-bottom));
+    width: min(78vw, 296px);
     z-index: 40;
-    border-radius: 0 22px 22px 0;
-    transform: translateX(-104%);
-    transition: transform 0.32s cubic-bezier(0.22, 1, 0.36, 1);
+    border-radius: 30px;
+    overflow: hidden;
+    transform: translateX(calc(-100% - 24px));
+    transition: transform 0.42s cubic-bezier(0.30, 1.16, 0.36, 1);
     will-change: transform;
-    box-shadow: 24px 0 70px rgba(18, 16, 13, 0.28);
+    /* 同 .tabbar-bg：极低不透明度白色渐变 + 24px 模糊 + 130% 饱和 + 1px 高光描边/内折射/外投影 */
+    background: linear-gradient(180deg,
+      rgba(255, 255, 255, 0.24) 0%,
+      rgba(255, 255, 255, 0.14) 46%,
+      rgba(255, 255, 255, 0.18) 100%);
+    -webkit-backdrop-filter: blur(24px) saturate(130%) brightness(1.05);
+    backdrop-filter: blur(24px) saturate(130%) brightness(1.05);
+    box-shadow:
+      inset 0 0 0 1px rgba(255, 255, 255, 0.62),
+      inset 0 1.5px 0 0 rgba(255, 255, 255, 0.88),
+      inset 0 -1px 0 0 rgba(255, 255, 255, 0.36),
+      inset 2px 2px 9px 2px rgba(255, 255, 255, 0.30),
+      inset -2px -2px 7px -1px rgba(255, 255, 255, 0.24),
+      0 18px 40px rgba(18, 16, 13, 0.20),
+      0 4px 12px rgba(18, 16, 13, 0.10);
   }
   .app-view.sidebar-open .sidebar { transform: translateX(0); }
-  /* 手机上抽屉面积小，底纹保留一点白度保证分类文字清晰 */
-  .sidebar .glass-bg { background: rgba(255, 255, 255, var(--glass-alpha, 0.55)); }
+  /* 面板本身已承担模糊与底纹，内部 .glass-bg / .glass 折射环不再叠一层，避免重复采样、发灰 */
+  .sidebar .glass-bg,
+  .sidebar.glass::before,
+  .sidebar.glass::after { display: none; }
   .sidebar-scrim {
     display: block;
     position: fixed;
     inset: 0;
     z-index: 39;
-    background: rgba(24, 22, 19, 0.26);
-    backdrop-filter: blur(2px);
-    -webkit-backdrop-filter: blur(2px);
+    background: rgba(24, 22, 19, 0.12);
     opacity: 0;
     pointer-events: none;
     transition: opacity 0.3s ease;
@@ -2229,21 +2288,107 @@ html.kb-open .lock-brand .logo { animation: none; }
   .app-view.sidebar-open .sidebar-scrim { opacity: 1; pointer-events: auto; }
 
   .sidebar-inner {
-    padding: calc(14px + env(safe-area-inset-top)) 12px calc(12px + env(safe-area-inset-bottom));
+    padding: 14px 10px 12px;
   }
-  .sidebar-brand { font-size: 16px; padding: 2px 8px 14px; gap: 8px; }
-  .nav-item { height: 44px; padding: 0 12px; gap: 8px; }
+  .sidebar-brand {
+    font-size: 17px;
+    font-weight: 700;
+    letter-spacing: -0.2px;
+    padding: 4px 8px 12px;
+    gap: 9px;
+  }
+  .sidebar-brand svg {
+    width: 28px;
+    height: 28px;
+    padding: 5px;
+    box-sizing: border-box;
+    border-radius: 50%;
+    background: linear-gradient(180deg, rgba(255, 255, 255, 0.86), rgba(255, 255, 255, 0.50));
+    box-shadow:
+      inset 0 0 0 1px rgba(255, 255, 255, 0.92),
+      inset 1px 1px 2px rgba(255, 255, 255, 0.8),
+      0 2px 6px rgba(20, 22, 28, 0.12);
+  }
+  .nav { gap: 4px; min-height: 0; overflow-y: auto; }
+  .category-list { gap: 4px; }
+  .nav-item {
+    height: 46px;
+    padding: 0 14px;
+    gap: 8px;
+    border-radius: 23px;
+    font-size: 15px;
+    font-weight: 500;
+    transition: background 0.2s ease, box-shadow 0.2s ease, transform 0.4s var(--spring);
+  }
+  .nav-item:hover { background: rgba(255, 255, 255, 0.22); }
+  .nav-item:active { transform: scale(0.96); }
+  /* 选中项 = 和底部导航栏同款的高亮气泡（白色玻璃渐变 + 内高光 + 投影） */
+  .nav-item.active {
+    background: linear-gradient(180deg,
+      rgba(255, 255, 255, 0.74) 0%,
+      rgba(255, 255, 255, 0.42) 48%,
+      rgba(255, 255, 255, 0.54) 100%);
+    font-weight: 700;
+    box-shadow:
+      inset 0 0 0 1px rgba(255, 255, 255, 0.92),
+      inset 0 1.5px 0 0 rgba(255, 255, 255, 1),
+      inset 0 -1.5px 0 0 rgba(255, 255, 255, 0.55),
+      inset 2px 2px 7px 2px rgba(255, 255, 255, 0.40),
+      0 6px 16px rgba(0, 0, 0, 0.12),
+      0 1px 3px rgba(0, 0, 0, 0.08);
+  }
   .nav-item span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .nav-item .nav-item-label { font-size: 15px; }
   .nav-item span { font-size: 15px; }
-  .cat-row .nav-item { padding-right: 42px; }
-  .nav-count { font-size: 12px; }
-  .cat-remove { opacity: 1; width: 30px; height: 30px; right: 7px; font-size: 17px; transform: translateY(-50%) scale(1); }
+  .cat-row .nav-item { padding-right: 44px; }
+  .nav-count {
+    min-width: 26px;
+    height: 22px;
+    padding: 0 7px;
+    box-sizing: border-box;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 11px;
+    font-size: 11.5px;
+    font-weight: 600;
+    color: var(--text-2);
+    background: rgba(255, 255, 255, 0.42);
+    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.62);
+    flex: 0 0 auto;
+  }
+  .nav-item.active .nav-count {
+    color: var(--text);
+    opacity: 1;
+    background: rgba(255, 255, 255, 0.62);
+  }
+  .cat-remove { opacity: 1; width: 30px; height: 30px; right: 8px; font-size: 17px; transform: translateY(-50%) scale(1); }
   .cat-row:hover .nav-count { opacity: 1; }
-  .nav-item.nav-add { font-size: 14px; }
-  .category-input-wrap input { height: 40px; }
-  .sidebar-footer { padding: 8px 0 0; }
-  .sidebar-footer .nav-item { font-size: 15px; padding: 0 12px; }
+  .nav-item.nav-add {
+    justify-content: flex-start;
+    margin-top: 6px;
+    font-size: 14px;
+    color: var(--text-2);
+    background: rgba(255, 255, 255, 0.20);
+    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.55);
+  }
+  .nav-item.nav-add:hover { background: rgba(255, 255, 255, 0.34); color: var(--text); }
+  .category-input-wrap { padding: 2px 2px 0; }
+  .category-input-wrap input { height: 40px; border-radius: 20px; background: rgba(255, 255, 255, 0.72); }
+  .sidebar-footer {
+    padding: 10px 0 0;
+    margin-top: auto;
+    gap: 4px;
+    border-top: 1px solid rgba(255, 255, 255, 0.42);
+  }
+  .sidebar-footer .nav-item { font-size: 15px; padding: 0 14px; }
+  .sidebar-footer #btn-lock {
+    font-weight: 600;
+    background: rgba(255, 255, 255, 0.24);
+    box-shadow:
+      inset 0 0 0 1px rgba(255, 255, 255, 0.55),
+      inset 0 1px 0 rgba(255, 255, 255, 0.8);
+  }
   /* 邮箱与设置已放到主界面底部导航栏，侧栏只保留「锁定」 */
   .sidebar-footer #btn-mail,
   .sidebar-footer #btn-settings { display: none; }
@@ -2549,6 +2694,48 @@ html.kb-open .lock-brand .logo { animation: none; }
   /* 按压：整体弹性缩到 0.93，松手由上面的弹簧曲线过冲回弹 */
   .tab-item:active { transform: scale(0.93); transition-duration: 0.08s; }
 
+  /* ---------- 液态玻璃圆珠（参考 CodePen Liquid Glass：圆形凸透镜 + 白色亮边环） ----------
+     左上角菜单键、详情页返回键与悬浮水滴共用这套「玻璃珠」配方：
+     极低不透明度白底 + 原生模糊提饱和 + 2px 白色描边环 + 内高光/内折射 + 悬浮投影 */
+  #btn-menu.btn-icon,
+  #btn-detail-back.btn-icon {
+    position: relative;
+    border-radius: 50%;
+    color: var(--text);
+    background:
+      radial-gradient(120% 120% at 32% 22%, rgba(255, 255, 255, 0.36) 0%, rgba(255, 255, 255, 0.06) 48%, rgba(255, 255, 255, 0.14) 100%),
+      rgba(255, 255, 255, 0.08);
+    -webkit-backdrop-filter: blur(10px) saturate(150%) brightness(1.08);
+    backdrop-filter: blur(10px) saturate(150%) brightness(1.08);
+    box-shadow:
+      0 0 0 2px rgba(255, 255, 255, 0.62),
+      inset 0 0 0 1px rgba(255, 255, 255, 0.50),
+      inset 1.5px 1.5px 2px 0 rgba(255, 255, 255, 0.85),
+      inset -2px -2px 6px -1px rgba(255, 255, 255, 0.35),
+      inset 0 0 14px -2px rgba(255, 255, 255, 0.40),
+      0 12px 26px rgba(18, 22, 30, 0.18),
+      0 3px 8px rgba(18, 22, 30, 0.10);
+    transition: transform 0.45s var(--spring), background 0.25s ease, box-shadow 0.25s ease;
+  }
+  /* 关掉通用斜向 sheen，改用圆珠自己的高光层 */
+  #btn-menu.btn-icon::before,
+  #btn-detail-back.btn-icon::before { opacity: 0; }
+  #btn-menu.btn-icon::after,
+  #btn-detail-back.btn-icon::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: 50%;
+    pointer-events: none;
+    background:
+      radial-gradient(circle at 31% 24%, rgba(255, 255, 255, 0.85) 0%, rgba(255, 255, 255, 0.22) 15%, transparent 32%),
+      radial-gradient(circle at 50% 50%, transparent 60%, rgba(255, 255, 255, 0.10) 76%, rgba(255, 255, 255, 0.46) 92%, rgba(255, 255, 255, 0.78) 97%, transparent 100%);
+  }
+  #btn-menu.btn-icon svg,
+  #btn-detail-back.btn-icon svg { position: relative; z-index: 1; }
+  #btn-menu.btn-icon:active:not(:disabled),
+  #btn-detail-back.btn-icon:active:not(:disabled) { transform: scale(0.88); }
+
   /* ---------- 可拖动液态玻璃水滴（iOS 26 风：按住拖动 / 松手弹性吸附边缘） ---------- */
   .glass-orb {
     display: flex;
@@ -2564,21 +2751,23 @@ html.kb-open .lock-brand .logo { animation: none; }
     align-items: center;
     justify-content: center;
     color: #fff;
+    /* 玻璃珠：淡白底 + 提饱和提亮模糊，透出背后壁纸像一颗实心玻璃球 */
     background:
-      radial-gradient(120% 120% at 32% 20%,
-        rgba(255, 255, 255, 0.46) 0%,
-        rgba(255, 255, 255, 0.12) 48%,
-        rgba(255, 255, 255, 0.18) 100%),
-      rgba(18, 20, 24, 0.10);
-    -webkit-backdrop-filter: blur(2.5px) saturate(110%) brightness(1.08);
-    backdrop-filter: blur(2.5px) saturate(110%) brightness(1.08);
+      radial-gradient(120% 120% at 32% 22%,
+        rgba(255, 255, 255, 0.34) 0%,
+        rgba(255, 255, 255, 0.06) 48%,
+        rgba(255, 255, 255, 0.14) 100%),
+      rgba(255, 255, 255, 0.08);
+    -webkit-backdrop-filter: blur(10px) saturate(150%) brightness(1.08);
+    backdrop-filter: blur(10px) saturate(150%) brightness(1.08);
     box-shadow:
-      inset 1px 1px 0 0 rgba(255, 255, 255, 0.68),
-      inset -1px -1px 0 0 rgba(255, 255, 255, 0.62),
-      inset 2px 2px 8px 2px rgba(255, 255, 255, 0.26),
-      inset -2px -2px 6px -1px rgba(255, 255, 255, 0.20),
-      0 10px 24px rgba(18, 22, 30, 0.22),
-      0 2px 6px rgba(18, 22, 30, 0.10);
+      0 0 0 2px rgba(255, 255, 255, 0.62),
+      inset 0 0 0 1px rgba(255, 255, 255, 0.50),
+      inset 1.5px 1.5px 2px 0 rgba(255, 255, 255, 0.85),
+      inset -2px -2px 6px -1px rgba(255, 255, 255, 0.35),
+      inset 0 0 16px -2px rgba(255, 255, 255, 0.42),
+      0 14px 30px rgba(18, 22, 30, 0.20),
+      0 3px 8px rgba(18, 22, 30, 0.10);
     touch-action: none;
     -webkit-tap-highlight-color: transparent;
     user-select: none;
@@ -2588,6 +2777,18 @@ html.kb-open .lock-brand .logo { animation: none; }
     transition: opacity 0.24s ease, scale 0.5s var(--spring);
     will-change: translate, scale;
     contain: layout style;
+  }
+  /* 玻璃珠表面高光层：左上高光斑 + 沿轮廓的一圈亮边（两种引擎通用，不依赖 backdrop-filter） */
+  .glass-orb::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: 50%;
+    pointer-events: none;
+    z-index: 1;
+    background:
+      radial-gradient(circle at 31% 24%, rgba(255, 255, 255, 0.88) 0%, rgba(255, 255, 255, 0.24) 15%, transparent 33%),
+      radial-gradient(circle at 50% 50%, transparent 60%, rgba(255, 255, 255, 0.10) 76%, rgba(255, 255, 255, 0.48) 92%, rgba(255, 255, 255, 0.80) 97%, transparent 100%);
   }
   /* 水滴边缘折射环（同 .glass 的 4px 环） */
   .glass-orb::before {
@@ -2629,6 +2830,15 @@ html.kb-open .lock-brand .logo { animation: none; }
     pointer-events: none;
     scale: 0.6;
   }
+
+  /* ---------- 左缘滑动返回：拖动中的面板关闭过渡、跟手走 ---------- */
+  .edge-dragging { transition: none !important; }
+  .settings-page { transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.2s ease; }
+  /* 横向手势交给返回手势，纵向滚动不受影响 */
+  .app-view,
+  .sidebar,
+  .drawer,
+  .detail-col { touch-action: pan-y; }
 
   .toast-stack { bottom: calc(96px + env(safe-area-inset-bottom)); }
   .modal { padding: 16px; }
@@ -2684,13 +2894,37 @@ html.dark-wallpaper .tab-item.active { color: #FFFFFF; }
 html.dark-wallpaper .tab-item.active svg { filter: drop-shadow(0 2px 3px rgba(0, 0, 0, 0.45)); }
 html.dark-wallpaper .glass-orb {
   background:
-    radial-gradient(120% 120% at 32% 20%, rgba(255, 255, 255, 0.26) 0%, rgba(255, 255, 255, 0.08) 48%, rgba(255, 255, 255, 0.12) 100%),
+    radial-gradient(120% 120% at 32% 22%, rgba(255, 255, 255, 0.26) 0%, rgba(255, 255, 255, 0.06) 48%, rgba(255, 255, 255, 0.12) 100%),
     rgba(20, 20, 20, 0.20);
   box-shadow:
-    inset 0 0 0 1px rgba(255, 255, 255, 0.32),
-    inset 2px 2px 8px 2px rgba(255, 255, 255, 0.12),
-    0 10px 24px rgba(0, 0, 0, 0.34);
+    0 0 0 2px rgba(255, 255, 255, 0.30),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.26),
+    inset 1.5px 1.5px 2px 0 rgba(255, 255, 255, 0.36),
+    inset 0 0 16px -2px rgba(255, 255, 255, 0.18),
+    0 14px 30px rgba(0, 0, 0, 0.38);
 }
+html.dark-wallpaper .sidebar {
+  background: linear-gradient(180deg, rgba(44, 44, 44, 0.36) 0%, rgba(24, 24, 24, 0.28) 46%, rgba(36, 36, 36, 0.32) 100%);
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 255, 255, 0.24),
+    inset 0 1.5px 0 0 rgba(255, 255, 255, 0.32),
+    inset 2px 2px 9px 2px rgba(255, 255, 255, 0.10),
+    0 18px 40px rgba(0, 0, 0, 0.36),
+    0 4px 12px rgba(0, 0, 0, 0.22);
+}
+html.dark-wallpaper .sidebar .nav-item,
+html.dark-wallpaper .sidebar-brand { color: #fff; text-shadow: 0 0 6px rgba(0, 0, 0, 0.45); }
+html.dark-wallpaper .sidebar .nav-item.active {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.26) 0%, rgba(255, 255, 255, 0.12) 48%, rgba(255, 255, 255, 0.18) 100%);
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 255, 255, 0.34),
+    inset 0 1.5px 0 0 rgba(255, 255, 255, 0.46),
+    inset 2px 2px 7px 2px rgba(255, 255, 255, 0.14),
+    0 5px 14px rgba(0, 0, 0, 0.30);
+}
+html.dark-wallpaper .sidebar .nav-count { color: #fff; background: rgba(255, 255, 255, 0.18); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.26); }
+html.dark-wallpaper #btn-menu.btn-icon,
+html.dark-wallpaper #btn-detail-back.btn-icon { color: #fff; background: radial-gradient(120% 120% at 32% 22%, rgba(255, 255, 255, 0.26) 0%, rgba(255, 255, 255, 0.06) 48%, rgba(255, 255, 255, 0.12) 100%), rgba(20, 20, 20, 0.18); box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.30), inset 0 0 0 1px rgba(255, 255, 255, 0.26), inset 1.5px 1.5px 2px 0 rgba(255, 255, 255, 0.36), 0 12px 26px rgba(0, 0, 0, 0.36); }
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
   html.dark-wallpaper .tabbar-bg { background: linear-gradient(180deg, rgba(36, 36, 36, 0.92), rgba(22, 22, 22, 0.90)); }
   html.dark-wallpaper .tab-pill { background: rgba(255, 255, 255, 0.20); }

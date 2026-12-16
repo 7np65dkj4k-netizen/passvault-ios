@@ -688,7 +688,7 @@ function renderList() {
     const empty = document.createElement('div');
     empty.className = 'list-empty';
     if (state.entries.length === 0) {
-      empty.textContent = '还没有任何记录。点右上角的 + 新建第一条。';
+      empty.textContent = '还没有任何记录。点悬浮的 + 新建第一条。';
     } else {
       empty.textContent = '没有匹配的记录。';
     }
@@ -2027,6 +2027,26 @@ function mountGlass() {
 }
 
 /**
+ * 给圆形玻璃按钮 / 悬浮水滴装上「玻璃珠透镜」（参考 CodePen Liquid Glass 的圆球效果）：
+ *   - Chromium：圆形凸透镜折射（SVG 位移贴图），悬停 / 按下时鼓起放大
+ *   - iPhone WKWebView：不建滤镜，玻璃珠观感由 CSS 径向高光 + 亮边环 + 原生模糊负责
+ */
+function mountGlassBeads() {
+  if (typeof LiquidGlass === 'undefined' || !LiquidGlass.installLens) return;
+  const beads = [
+    ['glass-orb', { thickness: 17, ior: 1.62, saturate: 1.25, specular: 0.78, bulge: 1.4 }],
+    ['btn-menu', { thickness: 11, ior: 1.6, saturate: 1.2, specular: 0.68, bulge: 1.32 }],
+    ['btn-detail-back', { thickness: 10, ior: 1.6, saturate: 1.2, specular: 0.68, bulge: 1.3 }],
+  ];
+  beads.forEach(([id, opts]) => {
+    const el = $(id);
+    if (!el || el._lgLens) return;
+    el._lgLens = true;
+    LiquidGlass.installLens(el, opts);
+  });
+}
+
+/**
  * 给可点击的玻璃元素装上「触控水滴」互动（按压局部变形 + 跟手高光）。
  *
  * 关键：必须在启动时一次性装好（含之后动态渲染出来的元素，用 MutationObserver 补装），
@@ -2295,6 +2315,184 @@ function mountTabbarGlow() {
     e.preventDefault();
     e.stopPropagation();
   }, true);
+}
+
+/* ============================== 左缘滑动返回（iOS 返回手势） ============================== */
+
+/**
+ * 从屏幕左边缘向右滑动 = 返回上一级（类似 iOS 原生边缘返回），优先级从最上层开始：
+ *   设置二级页 → 回设置首页；设置 / 邮箱抽屉 → 关闭；
+ *   详情 / 编辑全屏页 → 返回列表（编辑中先退回详情）；分类侧栏 → 关闭。
+ * 拖动时面板跟手移动，松手按距离 / 速度决定「返回」还是「弹回原位」。
+ * 触摸走 Pointer Events，配合 CSS `touch-action: pan-y` 保证横向手势不被页面滚动抢走。
+ */
+function mountEdgeBackGesture() {
+  const EDGE = 26; // 起始热区：屏幕左边缘 26px 内
+  const mq = window.matchMedia('(max-width: 640px)');
+  let g = null;
+
+  /** 当前最上层可返回的视图 */
+  const topLayer = () => {
+    const settings = $('settings-drawer');
+    const mail = $('mail-drawer');
+    const app = $('app-view');
+    if (!app || app.classList.contains('hidden')) return null;
+
+    if (settings && settings.classList.contains('open')) {
+      const w = settings.offsetWidth || window.innerWidth;
+      if (activeSection !== 'home') {
+        return {
+          kind: 'page',
+          el: $('settings-page'),
+          width: w,
+          scrim: null,
+          commit: () => setSettingsSection('home'),
+        };
+      }
+      return {
+        kind: 'drawer',
+        el: settings,
+        width: w,
+        scrim: $('drawer-scrim'),
+        commit: () => closeSettings(),
+      };
+    }
+    if (mail && mail.classList.contains('open')) {
+      return {
+        kind: 'drawer',
+        el: mail,
+        width: mail.offsetWidth || window.innerWidth,
+        scrim: $('drawer-scrim'),
+        commit: () => closeMailDrawer(),
+      };
+    }
+    if (app.classList.contains('detail-open')) {
+      const editing = !$('entry-form').classList.contains('hidden');
+      return {
+        kind: 'detail',
+        el: document.querySelector('.detail-col'),
+        width: window.innerWidth,
+        scrim: null,
+        commit: () => {
+          if (editing) {
+            if (state.selectedId) selectEntry(state.selectedId);
+            else showEmptyState();
+          } else {
+            showEmptyState();
+          }
+        },
+      };
+    }
+    if (app.classList.contains('sidebar-open')) {
+      const sidebar = document.querySelector('.sidebar');
+      return {
+        kind: 'sidebar',
+        el: sidebar,
+        width: sidebar.offsetWidth || 280,
+        scrim: $('sidebar-scrim'),
+        commit: closeSidebar,
+      };
+    }
+    return null;
+  };
+
+  const paint = () => {
+    const { layer, dx, progress } = g;
+    const el = layer.el;
+    if (!el) return;
+    if (layer.kind === 'page') {
+      el.style.transform = `translateX(${(dx * 0.5).toFixed(1)}px)`;
+      el.style.opacity = String(Math.max(0.35, 1 - progress * 0.35));
+    } else {
+      el.style.transform = `translateX(${dx.toFixed(1)}px)`;
+    }
+    if (layer.scrim) layer.scrim.style.opacity = String(Math.max(0, 1 - progress));
+  };
+
+  /** 清掉拖动期间的 inline 样式，交回 CSS 过渡（弹回或滑出） */
+  const reset = (el) => {
+    if (!el) return;
+    el.classList.remove('edge-dragging');
+    el.style.transform = '';
+    el.style.opacity = '';
+    el.style.transition = '';
+  };
+
+  const onDown = (e) => {
+    if (!mq.matches || g) return;
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    if (e.clientX > EDGE) return;
+    const lock = $('lock-view');
+    if (lock && !lock.classList.contains('hidden')) return;
+    const t = e.target;
+    if (t && t.closest && t.closest('#glass-orb, .tabbar, input, textarea, select')) return;
+    const layer = topLayer();
+    if (!layer || !layer.el) return;
+    g = {
+      id: e.pointerId,
+      x0: e.clientX,
+      y0: e.clientY,
+      dx: 0,
+      vx: 0,
+      lastX: e.clientX,
+      lastT: performance.now(),
+      active: false,
+      layer,
+      progress: 0,
+    };
+  };
+
+  const onMove = (e) => {
+    if (!g || e.pointerId !== g.id) return;
+    const dx = e.clientX - g.x0;
+    const dy = e.clientY - g.y0;
+    if (!g.active) {
+      // 先判定方向：明显竖向滑动交还给页面滚动；横向右滑才进入返回手势
+      if (dx < 8) {
+        if (dy > 16 && Math.abs(dy) > Math.abs(dx)) g = null;
+        return;
+      }
+      if (Math.abs(dy) > Math.abs(dx) * 0.9) {
+        g = null;
+        return;
+      }
+      g.active = true;
+      const el = g.layer.el;
+      el.classList.add('edge-dragging');
+      el.style.transition = 'none';
+      g.lastX = e.clientX;
+      g.lastT = performance.now();
+    }
+    if (e.cancelable) e.preventDefault();
+    const now = performance.now();
+    const dt = Math.max(0.008, (now - g.lastT) / 1000);
+    g.vx = (e.clientX - g.lastX) / dt;
+    g.lastX = e.clientX;
+    g.lastT = now;
+    const width = g.layer.width || window.innerWidth;
+    g.dx = Math.max(0, Math.min(width, dx));
+    g.progress = Math.min(1, g.dx / width);
+    paint();
+  };
+
+  const onUp = (e) => {
+    if (!g || e.pointerId !== g.id) return;
+    const cur = g;
+    g = null;
+    if (!cur.active) return;
+    const layer = cur.layer;
+    const width = layer.width || window.innerWidth;
+    // 滑过 1/3（最多 96px）或甩得够快（vx 单位 px/s，> 480 约等于 0.5px/ms）就返回，否则弹回
+    const commit = cur.dx > Math.min(96, width * 0.3) || (cur.vx > 480 && cur.dx > 20);
+    reset(layer.el);
+    if (layer.scrim) layer.scrim.style.opacity = '';
+    if (commit) layer.commit();
+  };
+
+  window.addEventListener('pointerdown', onDown, true);
+  window.addEventListener('pointermove', onMove, { capture: true, passive: false });
+  window.addEventListener('pointerup', onUp, true);
+  window.addEventListener('pointercancel', onUp, true);
 }
 
 /* ============================== 可拖动液态玻璃水滴 ============================== */
@@ -2582,8 +2780,10 @@ function mountKeyboardAvoidance() {
   loadEffects();
   bindEffectControls();
   mountGlass();
+  mountGlassBeads();
   mountDroplets();
   mountGlassOrb();
+  mountEdgeBackGesture();
   mountKeyboardAvoidance();
   mountTabbarGlow();
   await restoreWallpaper();
