@@ -1,0 +1,12 @@
+{
+  "appId": "com.passvault.app",
+  "appName": "PassVault",
+  "webDir": "www",
+  "backgroundColor": "#E8E8E4",
+  "plugins": {
+    "StatusBar": {
+      "style": "LIGHT",
+      "backgroundColor": "#E8E8E4"
+    }
+  }
+}
