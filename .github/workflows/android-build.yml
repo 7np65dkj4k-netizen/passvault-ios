@@ -33,8 +33,11 @@ jobs:
           distribution: temurin
           java-version: 17
 
-      - name: Setup Android SDK
-        uses: android-actions/setup-android@v3
+      # ubuntu-latest 自带 Android SDK（ANDROID_HOME 已配置、许可已接受），无需额外 setup 步骤
+      - name: Show Android SDK
+        run: |
+          echo "ANDROID_HOME=$ANDROID_HOME"
+          ls "$ANDROID_HOME/platforms" 2>/dev/null | tail -5
 
       - name: Install dependencies
         run: npm ci
@@ -72,6 +75,12 @@ jobs:
             echo "ANDROID_KEYSTORE_PASSWORD=$KS_PASS" >> "$GITHUB_ENV"
             echo "ANDROID_KEY_ALIAS=$KEY_ALIAS" >> "$GITHUB_ENV"
             echo "ANDROID_KEY_PASSWORD=$KEY_PASS" >> "$GITHUB_ENV"
+          elif [ -f android-keystore/release.keystore ]; then
+            cp android-keystore/release.keystore signing/release.keystore
+            echo "Using built-in project keystore (android-keystore/release.keystore)"
+            echo "ANDROID_KEYSTORE_PASSWORD=PassVault2026Sign" >> "$GITHUB_ENV"
+            echo "ANDROID_KEY_ALIAS=passvault" >> "$GITHUB_ENV"
+            echo "ANDROID_KEY_PASSWORD=PassVault2026Sign" >> "$GITHUB_ENV"
           else
             PASS="$(openssl rand -hex 12)"
             keytool -genkeypair -v -keystore signing/release.keystore -alias passvault \
