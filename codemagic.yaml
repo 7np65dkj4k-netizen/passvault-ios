@@ -17,7 +17,7 @@ workflows:
       - name: Build unsigned app
         script: |
           xcodebuild \
-            -project ios/App/App.xcodeproj \
+            -workspace ios/App/App.xcworkspace \
             -scheme App \
             -configuration Release \
             -sdk iphoneos \
