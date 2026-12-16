@@ -41,7 +41,9 @@ jobs:
 
       # 安卓键盘用系统原生调整（adjustResize），让输入框自然顶起，不改 iOS 用的 none
       - name: Patch capacitor config for Android keyboard
-        run: sed -i 's/"resize": "none"/"resize": "native"/' capacitor.config.json
+        run: |
+          sed -i 's/"resize": "none"/"resize": "native"/' capacitor.config.json
+          grep -n resize capacitor.config.json
 
       - name: Add Android platform
         run: npx cap add android
@@ -57,7 +59,6 @@ jobs:
 
       # 版本号 / 签名配置 / 权限（加 USE_BIOMETRIC、去掉 INTERNET 让应用无联网权限）
       - name: Prepare signing key
-        id: signing
         env:
           KS_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           KS_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
@@ -67,28 +68,24 @@ jobs:
           mkdir -p signing
           if [ -n "$KS_B64" ]; then
             echo "$KS_B64" | base64 -d > signing/release.keystore
-            echo "store=secrets" >> "$GITHUB_OUTPUT"
             echo "Using keystore from GitHub Secrets"
+            echo "ANDROID_KEYSTORE_PASSWORD=$KS_PASS" >> "$GITHUB_ENV"
+            echo "ANDROID_KEY_ALIAS=$KEY_ALIAS" >> "$GITHUB_ENV"
+            echo "ANDROID_KEY_PASSWORD=$KEY_PASS" >> "$GITHUB_ENV"
           else
+            PASS="$(openssl rand -hex 12)"
             keytool -genkeypair -v -keystore signing/release.keystore -alias passvault \
               -keyalg RSA -keysize 2048 -validity 10000 \
-              -storepass PassVault2026Sign -keypass PassVault2026Sign \
+              -storepass "$PASS" -keypass "$PASS" \
               -dname "CN=PassVault, OU=Personal, O=PassVault, L=Local, ST=Local, C=CN"
-            echo "store=ephemeral" >> "$GITHUB_OUTPUT"
+            echo "ANDROID_KEYSTORE_PASSWORD=$PASS" >> "$GITHUB_ENV"
+            echo "ANDROID_KEY_ALIAS=passvault" >> "$GITHUB_ENV"
+            echo "ANDROID_KEY_PASSWORD=$PASS" >> "$GITHUB_ENV"
             echo "::warning::未配置 ANDROID_KEYSTORE_BASE64，本次使用临时签名密钥；每次构建签名不同，无法覆盖升级（需卸载重装）。"
           fi
 
       - name: Patch Android project
-        env:
-          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
-          if [ -z "$ANDROID_KEYSTORE_PASSWORD" ]; then
-            export ANDROID_KEYSTORE_PASSWORD=PassVault2026Sign
-            export ANDROID_KEY_ALIAS=passvault
-            export ANDROID_KEY_PASSWORD=PassVault2026Sign
-          fi
           python3 scripts/patch-android.py android
           grep -n "versionCode\|versionName\|signingConfig" android/app/build.gradle
           grep -n "uses-permission" android/app/src/main/AndroidManifest.xml
