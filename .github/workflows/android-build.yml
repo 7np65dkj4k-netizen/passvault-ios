@@ -7,6 +7,7 @@ on:
       - 'www/**'
       - 'android-res/**'
       - 'scripts/patch-android.py'
+      - 'native/android/**'
       - '.github/workflows/android-build.yml'
       - 'package.json'
       - 'package-lock.json'
