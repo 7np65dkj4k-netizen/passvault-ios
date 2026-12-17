@@ -305,7 +305,9 @@
       ensureDefs().appendChild(filter);
 
       // 整条滤镜链（模糊 + 折射 + 高光）都在 SVG filter 里，backdrop 只引用它
-      el.style.backdropFilter = `url(#${id})`;
+      // extraBackdrop：允许在折射滤镜后追加原生 blur()/saturate()（例如底栏需要磨砂 + 折射并存）
+      const extra = options.extraBackdrop ? ` ${options.extraBackdrop}` : '';
+      el.style.backdropFilter = `url(#${id})${extra}`;
       el.style.webkitBackdropFilter = `blur(${blur}px) saturate(${saturate}) brightness(${brightness})`;
       el.dataset.lgFilter = id;
     };

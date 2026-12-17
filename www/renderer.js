@@ -4,7 +4,7 @@ const api = window.passvault;
 /** 翻译助手（i18n.js 负责具体语言） */
 const t = (text, vars) => (window.I18N ? window.I18N.t(text, vars) : String(text));
 
-const APP_VERSION = '2.1.1';
+const APP_VERSION = '2.1.2';
 
 /* ============================== 状态 ============================== */
 
@@ -107,6 +107,7 @@ const GLASS_MAX = 0.88;
 
 let glassAlphaValue = 0.55;
 let wallpaperActive = false;
+let currentWallpaper = { kind: 'none' };
 /** 防抖保存，拖动滑块时不用每次都写保险库 */
 let glassSaveTimer = null;
 
@@ -271,6 +272,12 @@ function applyLanguage(lang, persist) {
 /* ============================== 版本更新内容弹窗 ============================== */
 
 const RELEASE_NOTES = {
+  '2.1.2': [
+    ['指纹机型专属图标', '使用指纹解锁的手机，锁屏上的生物识别按钮会显示指纹图标，不再一律显示面容图标。'],
+    ['液态玻璃底栏升级', '手机底部导航栏重做：悬浮胶囊玻璃、独立浮起的选中胶囊球、边缘折射高光，切换更顺滑 Q 弹。'],
+    ['壁纸重启后自动恢复', '修复设置壁纸后退出重开壁纸失效的问题：壁纸文件单独保存，重新打开 App 会自动恢复上次的壁纸和模糊度。'],
+    ['更新弹窗保留历史内容', '更新弹窗会同时展示本次与上次的更新内容，并标注作者。']
+  ],
   '2.1.1': [
     ['切换更顺滑', '列表、邮箱、设置之间切换时，新窗口只做一次干净的滑入，不再两个面板互相叠着滑，看着更自然。'],
     ['新建记录自定义分类', '新建记录时分类选「自定义」，会直接出现输入框，可以当场给新分类起名字。'],
@@ -284,6 +291,12 @@ const RELEASE_NOTES = {
   ]
 };
 
+// 更新弹窗按版本分组展示：本次更新在前，上一版本内容继续保留在后面
+const RELEASE_GROUPS = [
+  { v: '2.1.2', label: '本次更新' },
+  { v: '2.1.1', label: '上次更新' }
+];
+
 let whatsNewOpen = false;
 let seenVersion = '';
 let bioAutoPrompted = false;
@@ -295,22 +308,38 @@ function renderWhatsNew() {
   list.textContent = '';
   const sub = $('wn-sub');
   if (sub) sub.textContent = t('新版本 {v} 已就绪，下面是这次的更新内容。', { v: APP_VERSION });
-  (RELEASE_NOTES[APP_VERSION] || []).forEach(([title, desc], i) => {
-    const item = document.createElement('div');
-    item.className = 'wn-item';
-    item.style.animationDelay = `${Math.min(i, 10) * 34}ms`;
-    const num = document.createElement('span');
-    num.className = 'wn-num';
-    num.textContent = String(i + 1);
-    const text = document.createElement('div');
-    text.className = 'wn-text';
-    const h = document.createElement('h4');
-    h.textContent = title;
-    const p = document.createElement('p');
-    p.textContent = desc;
-    text.append(h, p);
-    item.append(num, text);
-    list.appendChild(item);
+  const author = $('wn-author');
+  if (author) author.textContent = '—— 作者(Cai)';
+  const groups = RELEASE_GROUPS.filter((g) => Array.isArray(RELEASE_NOTES[g.v]) && RELEASE_NOTES[g.v].length);
+  let order = 0;
+  groups.forEach((group) => {
+    const head = document.createElement('div');
+    head.className = 'wn-group';
+    const ver = document.createElement('span');
+    ver.className = 'wn-ver';
+    ver.textContent = `v${group.v}`;
+    const lab = document.createElement('span');
+    lab.className = 'wn-group-label';
+    lab.textContent = t(group.label);
+    head.append(ver, lab);
+    list.appendChild(head);
+    RELEASE_NOTES[group.v].forEach(([title, desc], i) => {
+      const item = document.createElement('div');
+      item.className = 'wn-item';
+      item.style.animationDelay = `${Math.min(order++, 12) * 30}ms`;
+      const num = document.createElement('span');
+      num.className = 'wn-num';
+      num.textContent = String(i + 1);
+      const text = document.createElement('div');
+      text.className = 'wn-text';
+      const h = document.createElement('h4');
+      h.textContent = title;
+      const p = document.createElement('p');
+      p.textContent = desc;
+      text.append(h, p);
+      item.append(num, text);
+      list.appendChild(item);
+    });
   });
 }
 
@@ -621,6 +650,7 @@ async function refreshFaceIdStatus() {
 function syncFaceIdUi() {
   const isAnd = APP_PLATFORM === 'android';
   const bioText = faceIdLabel();
+  const iosTouch = !isAnd && faceIdStatus.biometryType === 'touch';
   const btn = $('btn-faceid');
   if (btn) {
     const showOnLock =
@@ -628,11 +658,44 @@ function syncFaceIdUi() {
       $('lock-view') && !$('lock-view').classList.contains('hidden') &&
       faceIdStatus.enabled && faceIdStatus.available;
     btn.classList.toggle('hidden', !showOnLock);
+    // 指纹机型（Touch ID / 安卓指纹）显示指纹图标，面容机型显示面容图标
+    const isTouch =
+      faceIdStatus.biometryType === 'touch' ||
+      (isAnd && faceIdStatus.biometryType !== 'face');
+    const faceIcon = $('faceid-icon-face');
+    const touchIcon = $('faceid-icon-touch');
+    if (faceIcon) faceIcon.classList.toggle('hidden', isTouch);
+    if (touchIcon) touchIcon.classList.toggle('hidden', !isTouch);
+    btn.classList.toggle('is-touch', isTouch);
+    btn.dataset.bio = isTouch ? 'touch' : 'face';
+    const labelText = isAnd
+      ? t('使用{name}解锁', { name: bioText })
+      : isTouch ? t('使用触控 ID 解锁') : t('使用面容解锁');
+    btn.setAttribute('aria-label', labelText);
     const label = $('faceid-label');
-    if (label) {
-      label.textContent = isAnd
-        ? t('使用{name}解锁', { name: bioText })
-        : faceIdStatus.biometryType === 'touch' ? t('使用触控 ID 解锁') : t('使用面容解锁');
+    if (label) label.textContent = labelText;
+  }
+  // 设置页标题 / 名称也跟着生物识别类型走（指纹机型不再写「面容」）
+  if (!isAnd && faceIdStatus.supported) {
+    const isTouch = faceIdStatus.biometryType === 'touch';
+    const title = $('faceid-section-title');
+    if (title) title.textContent = isTouch ? t('触控 ID 解锁') : t('面容解锁');
+    const name = $('faceid-name');
+    if (name) name.textContent = isTouch ? t('触控 ID 解锁（Touch ID）') : t('面容解锁（Face ID）');
+  } else if (isAnd && faceIdStatus.supported) {
+    const title = $('faceid-section-title');
+    if (title) {
+      title.textContent =
+        faceIdStatus.biometryType === 'touch' ? t('指纹解锁')
+          : faceIdStatus.biometryType === 'face' ? t('面容解锁')
+            : t('生物识别解锁');
+    }
+    const name = $('faceid-name');
+    if (name) {
+      name.textContent =
+        faceIdStatus.biometryType === 'touch' ? t('指纹解锁')
+          : faceIdStatus.biometryType === 'face' ? t('面容解锁')
+            : t('指纹 / 面容解锁');
     }
   }
 
@@ -646,22 +709,36 @@ function syncFaceIdUi() {
     if (!faceIdStatus.supported) {
       hint.textContent = isAnd
         ? t('仅在安卓原生 App 中可用（需设备支持指纹或面容并已录入）。')
-        : t('仅在 iPhone 原生 App 中可用（需设备支持面容 ID 并已录入）。');
+        : iosTouch
+          ? t('仅在 iPhone 原生 App 中可用（需设备支持触控 ID 并已录入）。')
+          : t('仅在 iPhone 原生 App 中可用（需设备支持面容 ID 并已录入）。');
     } else if (!faceIdStatus.available) {
       hint.textContent = faceIdStatus.errorCode === '3'
         ? (isAnd
             ? t('尚未录入指纹或面容：请先在系统「设置 → 安全」中录入。')
-            : t('尚未录入面容：请先在系统「设置 → 面容 ID 与密码」中录入。'))
+            : iosTouch
+              ? t('尚未录入指纹：请先在系统「设置 → 触控 ID 与密码」中录入。')
+              : t('尚未录入面容：请先在系统「设置 → 面容 ID 与密码」中录入。'))
         : (isAnd
             ? t('此设备暂不可用生物识别解锁（可能未设置锁屏密码或未录入指纹/面容）。')
-            : t('此设备暂不可用面容解锁（可能未设置锁屏密码）。'));
+            : iosTouch
+              ? t('此设备暂不可用触控 ID 解锁（可能未设置锁屏密码）。')
+              : t('此设备暂不可用面容解锁（可能未设置锁屏密码）。'));
     } else if (faceIdStatus.enabled) {
       hint.textContent = t('已开启：锁屏时可以用{name}快速解锁保险库。', { name: bioText });
     } else {
       hint.textContent = isAnd
         ? t('开启后，锁屏时验证指纹或面容即可解锁保险库，主密码仍可随时使用。')
-        : t('开启后，锁屏时刷一下脸即可解锁保险库，主密码仍可随时使用。');
+        : iosTouch
+          ? t('开启后，锁屏时验证指纹即可解锁保险库，主密码仍可随时使用。')
+          : t('开启后，锁屏时刷一下脸即可解锁保险库，主密码仍可随时使用。');
     }
+  }
+  const note = $('faceid-note');
+  if (note && !isAnd) {
+    note.textContent = iosTouch
+      ? t('主密码会保存在这台 iPhone 的 Keychain 里，只有通过触控 ID 验证后才会取出用于解锁；关闭触控 ID 解锁或修改主密码时会自动更新。')
+      : t('主密码会保存在这台 iPhone 的 Keychain 里，只有通过面容验证后才会取出用于解锁；关闭面容解锁或修改主密码时会自动更新。');
   }
   const confirm = $('faceid-confirm');
   if (confirm) confirm.classList.toggle('hidden', !(faceIdConfirmOpen && !faceIdStatus.enabled));
@@ -817,6 +894,7 @@ function showLockView(reason) {
   closeMailDrawer();
   setActiveTab('list');
   show($('lock-view'));
+  $('lock-view').scrollLeft = 0; // 重新锁屏时归零横向滚动，避免聚焦输入框把整页顶偏
 
   // 重置上次的解锁动画状态
   bioAutoPrompted = false;
@@ -1021,6 +1099,20 @@ async function enterApp() {
   renderList();
   syncSettingsControls();
   refreshFaceIdStatus();
+
+  // 兜底恢复壁纸：本地存储没存上（例如旧版 data URL 超配额）时，用设置里的配置重新加载
+  const savedWp = state.settings && state.settings.wallpaper;
+  if (savedWp && savedWp.kind && savedWp.kind !== 'none' && savedWp.path) {
+    let localWp = null;
+    try {
+      localWp = JSON.parse(localStorage.getItem('passvault.wallpaper') || 'null');
+    } catch {
+      /* 忽略 */
+    }
+    if (!localWp || localWp.kind === 'none' || !localWp.path || localWp.path !== savedWp.path) {
+      await restoreWallpaper(savedWp);
+    }
+  }
 
   // 手机竖屏：解锁后停在列表页，不要自动滑出详情
   const narrow = window.matchMedia && window.matchMedia('(max-width: 640px)').matches;
@@ -2465,13 +2557,25 @@ function applyWallpaper(config) {
   try {
     localStorage.setItem(
       'passvault.wallpaper',
-      JSON.stringify(kind === 'none' ? { kind: 'none' } : config)
+      JSON.stringify(wallpaperForStorage(kind === 'none' ? { kind: 'none' } : config))
     );
   } catch {
     /* 忽略 */
   }
 
+  currentWallpaper = kind === 'none' ? { kind: 'none' } : wallpaperForStorage(config);
   return { raisedAlpha: false };
+}
+
+/** 只保留重启后仍然有效的壁纸信息：不把大体积 data URL / 临时 blob 地址写进本地存储 */
+function wallpaperForStorage(config) {
+  if (!config || !config.kind || config.kind === 'none') return { kind: 'none' };
+  const out = { kind: config.kind, name: config.name || '' };
+  if (config.path) out.path = config.path;
+  if (config.url && !/^(data:|blob:)/i.test(config.url) && config.url !== config.path) {
+    out.url = config.url;
+  }
+  return out;
 }
 
 function applyWallpaperBlur(px) {
@@ -2486,7 +2590,7 @@ function applyWallpaperBlur(px) {
 }
 
 /** 启动时恢复上次的壁纸：先告诉主进程允许读取哪个文件，再设给 <img>/<video> */
-async function restoreWallpaper() {
+async function restoreWallpaper(fallbackConfig) {
   let savedBlur = 0;
   let config = null;
 
@@ -2497,26 +2601,46 @@ async function restoreWallpaper() {
     /* 忽略 */
   }
 
+  // 本地存储里没有（旧版本配额写满 / 被清理）时，用保险库设置里的壁纸兜底
+  if ((!config || !config.kind || config.kind === 'none' || !config.path) && fallbackConfig) {
+    config = fallbackConfig;
+  }
+
   applyWallpaperBlur(savedBlur);
   $('s-wp-blur').value = String(savedBlur);
   $('s-wp-blur-out').textContent = `${savedBlur} px`;
 
-  if (!config || !config.path) {
+  if (!config || !config.path || config.kind === 'none') {
     applyWallpaper({ kind: 'none' });
     return;
   }
 
-  const res = await api.applyWallpaper({ path: config.path });
-  if (res?.ok) {
-    applyWallpaper({ kind: res.data.kind, name: config.name, path: config.path, url: res.data.url });
-  } else {
+  try {
+    const res = await api.applyWallpaper({ path: config.path });
+    if (res?.ok && res.data && res.data.kind && res.data.kind !== 'none') {
+      const d = res.data;
+      const next = {
+        kind: d.kind,
+        name: config.name || d.name,
+        path: d.path || config.path,
+        url: d.url
+      };
+      applyWallpaper(next);
+      // 旧版 data URL 壁纸迁移到文件 / IndexedDB 后，同步更新设置里的配置
+      if (d.migrated || d.path !== config.path) {
+        saveWallpaperSetting(next);
+      }
+    } else {
+      applyWallpaper({ kind: 'none' });
+    }
+  } catch {
     applyWallpaper({ kind: 'none' });
   }
 }
 
 async function saveWallpaperSetting(config) {
   try {
-    await call(api.updateSettings, { wallpaper: config });
+    await call(api.updateSettings, { wallpaper: wallpaperForStorage(config) });
   } catch {
     /* 保险库没解锁时存不进去，靠 localStorage 兜底 */
   }
@@ -3235,6 +3359,33 @@ function mountTabbarGlow() {
   const items = Array.from(bar.querySelectorAll('.tab-item'));
   const mq = window.matchMedia('(max-width: 640px)');
   const PAD = 5; // .tabbar-inner 的内边距，和 CSS 保持一致
+
+  // 液态玻璃胶囊本体：Chromium 给整条底栏装真实边缘折射（SVG 位移贴图 + 镜面高光），
+  // 再追加原生 blur/saturate 保留磨砂通透感；WebKit（iPhone）不支持 backdrop url()，
+  // 继续走 CSS 的原生 blur + 高光边缘，不建滤镜。
+  if (
+    !document.documentElement.classList.contains('lg-webkit') &&
+    typeof LiquidGlass !== 'undefined' &&
+    LiquidGlass.install &&
+    !bg.dataset.glassReady
+  ) {
+    bg.dataset.glassReady = '1';
+    try {
+      LiquidGlass.install(bg, {
+        radius: 33,
+        band: 10,
+        blur: 2.2,
+        saturate: 1.26,
+        brightness: 1.04,
+        thickness: 20,
+        ior: 1.55,
+        specular: 0.30,
+        extraBackdrop: 'blur(16px) saturate(150%) brightness(1.04)'
+      });
+    } catch {
+      /* 滤镜装不上时保留 CSS 的模糊/高光 */
+    }
+  }
 
   let drag = null;
   let suppressClick = false;

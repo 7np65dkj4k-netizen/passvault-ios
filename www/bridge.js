@@ -491,6 +491,194 @@
     return { canceled: false };
   }
 
+  /* ---------------- 壁纸持久化（原生 Filesystem 优先，IndexedDB 兜底） ----------------
+   * 旧做法：把相册图片读成 data URL 直接塞进 localStorage / 设置里。
+   * iOS WKWebView 的 localStorage 配额只有几 MB，照片 base64 后轻松超过，
+   * 写入失败后退出重开就读不到壁纸了。现在把文件本体单独存：
+   *   - 原生：Capacitor Filesystem 写入 App 私有目录 DATA/wallpaper.<ext>，
+   *     只保存 file:// 路径 + convertFileSrc 得到的可加载地址（都是短字符串）
+   *   - 浏览器 / 原生写入失败：Blob 存进 IndexedDB，路径记为 idb://wallpaper/<kind>
+   * 这样 localStorage / Preferences 里永远只有几十字节的引用，重启后稳定恢复。
+   */
+
+  const IDB_NAME = 'passvault-media';
+  const IDB_STORE = 'files';
+
+  function openMediaDb() {
+    return new Promise((resolve, reject) => {
+      try {
+        if (!window.indexedDB) return reject(new Error('IndexedDB 不可用'));
+        const req = window.indexedDB.open(IDB_NAME, 1);
+        req.onupgradeneeded = () => {
+          const db = req.result;
+          if (!db.objectStoreNames.contains(IDB_STORE)) db.createObjectStore(IDB_STORE);
+        };
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => reject(req.error || new Error('IndexedDB 打开失败'));
+      } catch (err) {
+        reject(err);
+      }
+    });
+  }
+
+  async function idbPut(key, value) {
+    const db = await openMediaDb();
+    try {
+      await new Promise((resolve, reject) => {
+        const tx = db.transaction(IDB_STORE, 'readwrite');
+        tx.objectStore(IDB_STORE).put(value, key);
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => reject(tx.error || new Error('IndexedDB 写入失败'));
+        tx.onabort = () => reject(tx.error || new Error('IndexedDB 写入中止'));
+      });
+    } finally {
+      try { db.close(); } catch { /* 忽略 */ }
+    }
+  }
+
+  async function idbGet(key) {
+    const db = await openMediaDb();
+    try {
+      return await new Promise((resolve, reject) => {
+        const tx = db.transaction(IDB_STORE, 'readonly');
+        const req = tx.objectStore(IDB_STORE).get(key);
+        req.onsuccess = () => resolve(req.result || null);
+        req.onerror = () => reject(req.error || new Error('IndexedDB 读取失败'));
+      });
+    } finally {
+      try { db.close(); } catch { /* 忽略 */ }
+    }
+  }
+
+  async function idbDel(key) {
+    const db = await openMediaDb();
+    try {
+      await new Promise((resolve, reject) => {
+        const tx = db.transaction(IDB_STORE, 'readwrite');
+        tx.objectStore(IDB_STORE).delete(key);
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => reject(tx.error || new Error('IndexedDB 删除失败'));
+      });
+    } finally {
+      try { db.close(); } catch { /* 忽略 */ }
+    }
+  }
+
+  function dataUrlToBlob(dataUrl) {
+    const str = String(dataUrl);
+    const comma = str.indexOf(',');
+    const head = comma >= 0 ? str.slice(0, comma) : '';
+    const body = comma >= 0 ? str.slice(comma + 1) : '';
+    const mime = (head.match(/data:([^;]+)/) || [])[1] || 'application/octet-stream';
+    const bin = atob(body);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    return new Blob([bytes], { type: mime });
+  }
+
+  /** 壁纸图片过大时等比缩小并转 JPEG，避免几 MB 的 base64 拖慢写入、占满存储 */
+  function downscaleImage(dataUrl, maxSide = 2560, quality = 0.9) {
+    return new Promise((resolve) => {
+      try {
+        const img = new Image();
+        img.onload = () => {
+          try {
+            const w = img.naturalWidth || 0;
+            const h = img.naturalHeight || 0;
+            if (!w || !h) return resolve(dataUrl);
+            const longest = Math.max(w, h);
+            const needsResize = longest > maxSide;
+            const needsReencode = String(dataUrl).length > 900 * 1024;
+            if (!needsResize && !needsReencode) return resolve(dataUrl);
+            const scale = needsResize ? maxSide / longest : 1;
+            const cv = document.createElement('canvas');
+            cv.width = Math.max(1, Math.round(w * scale));
+            cv.height = Math.max(1, Math.round(h * scale));
+            const ctx = cv.getContext('2d');
+            if (!ctx) return resolve(dataUrl);
+            ctx.drawImage(img, 0, 0, cv.width, cv.height);
+            const out = cv.toDataURL('image/jpeg', quality);
+            resolve(out && out.length < String(dataUrl).length ? out : dataUrl);
+          } catch {
+            resolve(dataUrl);
+          }
+        };
+        img.onerror = () => resolve(dataUrl);
+        img.src = dataUrl;
+      } catch {
+        resolve(dataUrl);
+      }
+    });
+  }
+
+  function extOf(kind, name, dataUrl) {
+    // 先看 data URL 的真实 MIME（图片被压成 JPEG 后扩展名要跟着变）
+    const mime = /^data:([^;,]+)/.exec(String(dataUrl || ''));
+    if (mime) {
+      const sub = (mime[1].split('/')[1] || '').split('+')[0];
+      if (sub) return sub.replace('jpeg', 'jpg').replace('quicktime', 'mov');
+    }
+    const m = /\.([a-z0-9]{2,5})$/i.exec(String(name || ''));
+    if (m) return m[1].toLowerCase();
+    return kind === 'video' ? 'mp4' : 'jpg';
+  }
+
+  function fsPlugin() {
+    try {
+      return (window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.Filesystem) || null;
+    } catch {
+      return null;
+    }
+  }
+
+  function convertFileSrc(uri) {
+    try {
+      if (window.Capacitor && typeof window.Capacitor.convertFileSrc === 'function') {
+        return window.Capacitor.convertFileSrc(uri);
+      }
+    } catch { /* 忽略 */ }
+    return uri;
+  }
+
+  const WP_EXTS = ['jpg', 'jpeg', 'png', 'webp', 'gif', 'heic', 'mp4', 'mov', 'm4v', 'webm'];
+
+  /** 原生：把壁纸写进 App 私有目录（DATA），返回短路径和可加载地址 */
+  async function saveWallpaperNative(kind, dataUrl, name) {
+    const fs = fsPlugin();
+    if (!isNative || !fs || !fs.writeFile || !fs.getUri) return null;
+    const ext = extOf(kind, name, dataUrl);
+    const path = `wallpaper.${ext}`;
+    const str = String(dataUrl);
+    const base64 = str.slice(str.indexOf(',') + 1);
+    // 清掉旧扩展名文件，避免换类型后残留
+    try {
+      if (fs.deleteFile) {
+        for (const e of WP_EXTS) {
+          if (e !== ext) await fs.deleteFile({ path: `wallpaper.${e}`, directory: 'DATA' }).catch(() => {});
+        }
+      }
+    } catch { /* 忽略 */ }
+    await fs.writeFile({ path, data: base64, directory: 'DATA', recursive: true });
+    const res = await fs.getUri({ path, directory: 'DATA' });
+    const uri = (res && res.uri) || '';
+    if (!uri) throw new Error('壁纸保存失败');
+    return { path: uri, url: convertFileSrc(uri) };
+  }
+
+  /** 通用保存：原生文件优先，失败或浏览器环境则存 IndexedDB（Blob），最后才退回 data URL */
+  async function persistWallpaper(kind, dataUrl, name) {
+    try {
+      const saved = await saveWallpaperNative(kind, dataUrl, name);
+      if (saved) return { kind, name, path: saved.path, url: saved.url };
+    } catch { /* 原生写入失败 → 退回 IndexedDB */ }
+    try {
+      const blob = dataUrlToBlob(dataUrl);
+      await idbPut('wallpaper', blob);
+      return { kind, name, path: `idb://wallpaper/${kind}`, url: URL.createObjectURL(blob) };
+    } catch { /* IndexedDB 也不可用 */ }
+    return { kind, name, path: dataUrl, url: dataUrl };
+  }
+
   /* ============================================================
    * 桥 API —— 挂到 window.passvault
    * ============================================================ */
@@ -503,7 +691,7 @@
     })),
 
     info: wrap(async () => ({
-      version: '2.1.1',
+      version: '2.1.2',
       platform: PLATFORM,
       name: 'PassVault',
       // 非敏感界面设置（主题 / 语言 / 是否开启生物识别 / 已读版本…）解锁前也要能读到
@@ -914,25 +1102,53 @@
     pickWallpaperImage: wrap(async () => {
       const file = await pickFile('image/*', false);
       if (!file) return { canceled: true };
-      const url = await fileToDataURL(file);
-      return { kind: 'image', name: file.name, path: url, url };
+      let url = await fileToDataURL(file);
+      if (!/^image\/gif/i.test(file.type || '')) url = await downscaleImage(url);
+      return persistWallpaper('image', url, file.name);
     }),
 
     pickWallpaperVideo: wrap(async () => {
       const file = await pickFile('video/*', false);
       if (!file) return { canceled: true };
       const url = await fileToDataURL(file);
-      return { kind: 'video', name: file.name, path: url, url };
+      return persistWallpaper('video', url, file.name);
     }),
 
     applyWallpaper: wrap(async ({ path }) => {
       if (!path) throw new Error('找不到壁纸文件');
-      const kind = /^video|\.(mp4|webm|mov|m4v)(\?|$)/i.test(path) ? 'video' : 'image';
-      const name = /^data:/.test(path) ? '相册壁纸' : String(path).split(/[\\/]/).pop();
-      return { kind, name, path, url: path };
+      const p = String(path);
+      // 旧版本把整张图以 data URL 存在本地：这里顺手迁移到文件 / IndexedDB
+      if (/^data:/.test(p)) {
+        const kind = /^data:video\//i.test(p) ? 'video' : 'image';
+        const saved = await persistWallpaper(kind, p, kind === 'video' ? '相册视频' : '相册壁纸');
+        return { ...saved, migrated: true };
+      }
+      // IndexedDB 兜底
+      if (/^idb:\/\//.test(p)) {
+        const kind = /\/video$/.test(p) ? 'video' : 'image';
+        const blob = await idbGet('wallpaper');
+        if (!blob) throw new Error('壁纸文件已丢失，请重新选择');
+        return { kind, name: '相册壁纸', path: p, url: URL.createObjectURL(blob) };
+      }
+      const kind = /^video|\.(mp4|webm|mov|m4v)(\?|$)/i.test(p) ? 'video' : 'image';
+      const name = p.split(/[\\/]/).pop();
+      let url = p;
+      if (/^(file:|content:|\/)/i.test(p)) url = convertFileSrc(p);
+      return { kind, name, path: p, url };
     }),
 
-    clearWallpaper: wrap(async () => true),
+    clearWallpaper: wrap(async () => {
+      try {
+        const fs = fsPlugin();
+        if (isNative && fs && fs.deleteFile) {
+          for (const e of WP_EXTS) {
+            await fs.deleteFile({ path: `wallpaper.${e}`, directory: 'DATA' }).catch(() => {});
+          }
+        }
+      } catch { /* 忽略 */ }
+      try { await idbDel('wallpaper'); } catch { /* 忽略 */ }
+      return true;
+    }),
 
     scanWallpapers: wrap(async () => ({ libraries: [], items: [], customFolders: [] })),
     addWallpaperFolder: wrap(async () => ({ canceled: true })),

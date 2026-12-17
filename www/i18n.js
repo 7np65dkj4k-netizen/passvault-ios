@@ -364,6 +364,24 @@
       '登录页重新排布：顶部品牌区、底部安全特性标签，不再空荡荡。': '登入頁重新排布：頂部品牌區、底部安全特性標籤，不再空蕩蕩。',
       '视觉效果全部生效': '視覺效果全部生效',
       '极光背景、卡片 3D 倾斜、密码显影、操作音效四个开关都做了调整，打开就能看到 / 听到变化。': '極光背景、卡片 3D 傾斜、密碼顯影、操作音效四個開關都做了調整，開啟就能看到 / 聽到變化。',
+      '本次更新': '本次更新',
+      '上次更新': '上次更新',
+      '指纹机型专属图标': '指紋機型專屬圖示',
+      '使用指纹解锁的手机，锁屏上的生物识别按钮会显示指纹图标，不再一律显示面容图标。': '使用指紋解鎖的手機，鎖屏上的生物辨識按鈕會顯示指紋圖示，不再一律顯示面容圖示。',
+      '液态玻璃底栏升级': '液態玻璃底欄升級',
+      '手机底部导航栏重做：悬浮胶囊玻璃、独立浮起的选中胶囊球、边缘折射高光，切换更顺滑 Q 弹。': '手機底部導覽列重做：懸浮膠囊玻璃、獨立浮起的選中膠囊球、邊緣折射高光，切換更順滑 Q 彈。',
+      '壁纸重启后自动恢复': '壁紙重啟後自動恢復',
+      '修复设置壁纸后退出重开壁纸失效的问题：壁纸文件单独保存，重新打开 App 会自动恢复上次的壁纸和模糊度。': '修復設定壁紙後退出重開壁紙失效的問題：壁紙檔案單獨儲存，重新開啟 App 會自動恢復上次的壁紙和模糊度。',
+      '更新弹窗保留历史内容': '更新彈窗保留歷史內容',
+      '更新弹窗会同时展示本次与上次的更新内容，并标注作者。': '更新彈窗會同時展示本次與上次的更新內容，並標註作者。',
+      '触控 ID 解锁': '觸控 ID 解鎖',
+      '触控 ID 解锁（Touch ID）': '觸控 ID 解鎖（Touch ID）',
+      '主密码会保存在这台 iPhone 的 Keychain 里，只有通过触控 ID 验证后才会取出用于解锁；关闭触控 ID 解锁或修改主密码时会自动更新。': '主密碼會儲存在這台 iPhone 的 Keychain 裡，只有通過觸控 ID 驗證後才會取出用於解鎖；關閉觸控 ID 解鎖或修改主密碼時會自動更新。',
+      '仅在 iPhone 原生 App 中可用（需设备支持触控 ID 并已录入）。': '僅在 iPhone 原生 App 中可用（需裝置支援觸控 ID 並已錄入）。',
+      '尚未录入指纹：请先在系统「设置 → 触控 ID 与密码」中录入。': '尚未錄入指紋：請先在系統「設定 → 觸控 ID 與密碼」中錄入。',
+      '此设备暂不可用触控 ID 解锁（可能未设置锁屏密码）。': '此裝置暫不可用觸控 ID 解鎖（可能未設定鎖屏密碼）。',
+      '开启后，锁屏时验证指纹即可解锁保险库，主密码仍可随时使用。': '開啟後，鎖屏時驗證指紋即可解鎖保險庫，主密碼仍可隨時使用。',
+      '指纹解锁': '指紋解鎖',
       '玻璃透明度': '玻璃透明度',
       'PBKDF2-HMAC-SHA256（210,000 次）': 'PBKDF2-HMAC-SHA256（210,000 次）',
       '输入主密码': '輸入主密碼',
@@ -742,6 +760,24 @@
       '登录页重新排布：顶部品牌区、底部安全特性标签，不再空荡荡。': 'ロック画面を再構成：上部にブランド、下部にセキュリティ機能のタグを配置し、寂しくない見た目にしました。',
       '视觉效果全部生效': '視覚効果がすべて有効に',
       '极光背景、卡片 3D 倾斜、密码显影、操作音效四个开关都做了调整，打开就能看到 / 听到变化。': 'オーロラ背景・カードの 3D 傾き・パスワード現像・操作音の 4 つのスイッチを見直し、オンにすると変化が分かるようになりました。',
+      '本次更新': '今回の更新',
+      '上次更新': '前回の更新',
+      '指纹机型专属图标': '指紋認証端末専用アイコン',
+      '使用指纹解锁的手机，锁屏上的生物识别按钮会显示指纹图标，不再一律显示面容图标。': '指紋認証でロック解除する端末では、ロック画面の生体認証ボタンに指紋アイコンが表示され、顔アイコン固定ではなくなりました。',
+      '液态玻璃底栏升级': 'リキッドグラス・タブバーの刷新',
+      '手机底部导航栏重做：悬浮胶囊玻璃、独立浮起的选中胶囊球、边缘折射高光，切换更顺滑 Q 弹。': '下部タブバーを作り直しました：浮かぶカプセルガラス、独立して浮かぶ選択カプセル、縁の屈折ハイライトで、切り替えがより滑らかで弾力のある動きに。',
+      '壁纸重启后自动恢复': '壁紙が再起動後も自動復元',
+      '修复设置壁纸后退出重开壁纸失效的问题：壁纸文件单独保存，重新打开 App 会自动恢复上次的壁纸和模糊度。': '壁紙を設定してもアプリを終了して開き直すと消える問題を修正：壁紙ファイルを個別に保存し、アプリを開き直すと前回の壁紙とぼかし具合が自動で復元されます。',
+      '更新弹窗保留历史内容': '更新ダイアログに履歴を表示',
+      '更新弹窗会同时展示本次与上次的更新内容，并标注作者。': '更新ダイアログに今回と前回の更新内容を同時に表示し、作者も記載しました。',
+      '触控 ID 解锁': 'Touch ID ロック解除',
+      '触控 ID 解锁（Touch ID）': 'Touch ID ロック解除（Touch ID）',
+      '主密码会保存在这台 iPhone 的 Keychain 里，只有通过触控 ID 验证后才会取出用于解锁；关闭触控 ID 解锁或修改主密码时会自动更新。': 'マスターパスワードはこの iPhone の Keychain に保存され、Touch ID 認証に成功したときだけ取り出してロック解除に使われます。オフにしたときや変更時は自動で更新されます。',
+      '仅在 iPhone 原生 App 中可用（需设备支持触控 ID 并已录入）。': 'iPhone のネイティブアプリでのみ利用可能（Touch ID 対応端末で登録済みである必要があります）。',
+      '尚未录入指纹：请先在系统「设置 → 触控 ID 与密码」中录入。': '指紋が未登録です：システムの「設定 → Touch ID とパスコード」で登録してください。',
+      '此设备暂不可用触控 ID 解锁（可能未设置锁屏密码）。': 'この端末では Touch ID ロック解除を利用できません（画面ロックのパスコード未設定の可能性）。',
+      '开启后，锁屏时验证指纹即可解锁保险库，主密码仍可随时使用。': 'オンにすると、ロック画面で指紋認証するだけでロックを解除できます。マスターパスワードもいつでも使えます。',
+      '指纹解锁': '指紋ロック解除',
       '玻璃透明度': 'ガラスの透明度',
       'PBKDF2-HMAC-SHA256（210,000 次）': 'PBKDF2-HMAC-SHA256（210,000 回）',
       '输入主密码': 'マスターパスワードを入力',
@@ -1120,6 +1156,24 @@
       '登录页重新排布：顶部品牌区、底部安全特性标签，不再空荡荡。': 'The lock screen is rearranged with the brand at the top and security badges at the bottom, so it no longer feels empty.',
       '视觉效果全部生效': 'All visual effects now work',
       '极光背景、卡片 3D 倾斜、密码显影、操作音效四个开关都做了调整，打开就能看到 / 听到变化。': 'Aurora background, card 3D tilt, password reveal and interface sounds were all reworked, so flipping a switch now makes a visible or audible difference.',
+      '本次更新': 'What\'s new in this update',
+      '上次更新': 'Last update',
+      '指纹机型专属图标': 'Fingerprint icon for Touch ID devices',
+      '使用指纹解锁的手机，锁屏上的生物识别按钮会显示指纹图标，不再一律显示面容图标。': 'On phones that unlock with a fingerprint, the biometric button on the lock screen now shows a fingerprint icon instead of always showing a face icon.',
+      '液态玻璃底栏升级': 'Liquid Glass tab bar upgrade',
+      '手机底部导航栏重做：悬浮胶囊玻璃、独立浮起的选中胶囊球、边缘折射高光，切换更顺滑 Q 弹。': 'The bottom tab bar has been rebuilt: a floating glass capsule, a separate raised selected capsule, refractive edge highlights, and smoother springy switching.',
+      '壁纸重启后自动恢复': 'Wallpaper restored after restart',
+      '修复设置壁纸后退出重开壁纸失效的问题：壁纸文件单独保存，重新打开 App 会自动恢复上次的壁纸和模糊度。': 'Fixed the wallpaper disappearing after quitting and reopening the app: the wallpaper file is now stored separately, and the app restores your wallpaper and blur on launch.',
+      '更新弹窗保留历史内容': 'Release notes keep previous changes',
+      '更新弹窗会同时展示本次与上次的更新内容，并标注作者。': 'The What\'s New dialog now shows both this update and the previous one, with the author credited.',
+      '触控 ID 解锁': 'Touch ID unlock',
+      '触控 ID 解锁（Touch ID）': 'Touch ID unlock (Touch ID)',
+      '主密码会保存在这台 iPhone 的 Keychain 里，只有通过触控 ID 验证后才会取出用于解锁；关闭触控 ID 解锁或修改主密码时会自动更新。': 'The master password is kept in this iPhone\'s Keychain and only released after Touch ID succeeds. It updates automatically when you turn this off or change the master password.',
+      '仅在 iPhone 原生 App 中可用（需设备支持触控 ID 并已录入）。': 'Available only in the native iPhone app (requires a device with Touch ID enrolled).',
+      '尚未录入指纹：请先在系统「设置 → 触控 ID 与密码」中录入。': 'No fingerprint enrolled. Add one in Settings → Touch ID & Passcode first.',
+      '此设备暂不可用触控 ID 解锁（可能未设置锁屏密码）。': 'Touch ID unlock is unavailable on this device (passcode may not be set).',
+      '开启后，锁屏时验证指纹即可解锁保险库，主密码仍可随时使用。': 'When enabled, verify your fingerprint on the lock screen to unlock the vault. Your master password still works anytime.',
+      '指纹解锁': 'Fingerprint unlock',
       '玻璃透明度': 'Glass opacity',
       'PBKDF2-HMAC-SHA256（210,000 次）': 'PBKDF2-HMAC-SHA256 (210,000 iterations)',
       '输入主密码': 'Enter master password',
@@ -1498,6 +1552,24 @@
       '登录页重新排布：顶部品牌区、底部安全特性标签，不再空荡荡。': '잠금 화면을 재배치했습니다. 위쪽 브랜드 영역과 아래쪽 보안 기능 태그로 허전하지 않습니다.',
       '视觉效果全部生效': '모든 시각 효과 작동',
       '极光背景、卡片 3D 倾斜、密码显影、操作音效四个开关都做了调整，打开就能看到 / 听到变化。': '오로라 배경, 카드 3D 기울기, 비밀번호 현상, 조작 효과음 네 가지 스위치를 손봐 켜면 바로 변화를 보고 들을 수 있습니다.',
+      '本次更新': '이번 업데이트',
+      '上次更新': '지난 업데이트',
+      '指纹机型专属图标': '지문 기기 전용 아이콘',
+      '使用指纹解锁的手机，锁屏上的生物识别按钮会显示指纹图标，不再一律显示面容图标。': '지문으로 잠금 해제하는 휴대폰에서는 잠금 화면의 생체 인증 버튼에 지문 아이콘이 표시되며, 더 이상 얼굴 아이콘만 표시하지 않습니다.',
+      '液态玻璃底栏升级': '리퀴드 글래스 하단 바 업그레이드',
+      '手机底部导航栏重做：悬浮胶囊玻璃、独立浮起的选中胶囊球、边缘折射高光，切换更顺滑 Q 弹。': '하단 내비게이션 바를 새로 만들었습니다: 떠 있는 캡슐 유리, 독립적으로 떠오르는 선택 캡슐, 가장자리 굴절 하이라이트로 전환이 더 부드럽고 탄력 있게.',
+      '壁纸重启后自动恢复': '재시작 후 배경화면 자동 복원',
+      '修复设置壁纸后退出重开壁纸失效的问题：壁纸文件单独保存，重新打开 App 会自动恢复上次的壁纸和模糊度。': '배경화면을 설정한 뒤 앱을 종료했다 다시 열면 배경화면이 사라지는 문제를 수정했습니다: 배경화면 파일을 따로 저장해 앱을 다시 열면 이전 배경화면과 흐림 정도가 자동으로 복원됩니다.',
+      '更新弹窗保留历史内容': '업데이트 창에 이전 내용 유지',
+      '更新弹窗会同时展示本次与上次的更新内容，并标注作者。': '업데이트 창에 이번 업데이트와 지난 업데이트 내용을 함께 표시하고 작성자를 표기합니다.',
+      '触控 ID 解锁': 'Touch ID 잠금 해제',
+      '触控 ID 解锁（Touch ID）': 'Touch ID 잠금 해제(Touch ID)',
+      '主密码会保存在这台 iPhone 的 Keychain 里，只有通过触控 ID 验证后才会取出用于解锁；关闭触控 ID 解锁或修改主密码时会自动更新。': '마스터 비밀번호는 이 iPhone의 Keychain에 저장되며 Touch ID 인증을 통과한 뒤에만 꺼내어 잠금 해제에 사용합니다. 끄거나 마스터 비밀번호를 변경하면 자동으로 업데이트됩니다.',
+      '仅在 iPhone 原生 App 中可用（需设备支持触控 ID 并已录入）。': 'iPhone 네이티브 앱에서만 사용할 수 있습니다(Touch ID를 지원하고 지문이 등록된 기기 필요).',
+      '尚未录入指纹：请先在系统「设置 → 触控 ID 与密码」中录入。': '지문이 등록되지 않았습니다. 시스템 \'설정 → Touch ID 및 암호\'에서 먼저 등록하세요.',
+      '此设备暂不可用触控 ID 解锁（可能未设置锁屏密码）。': '이 기기에서는 Touch ID 잠금 해제를 사용할 수 없습니다(화면 잠금 암호가 설정되지 않았을 수 있음).',
+      '开启后，锁屏时验证指纹即可解锁保险库，主密码仍可随时使用。': '켜면 잠금 화면에서 지문을 인증해 보관함을 잠금 해제할 수 있습니다. 마스터 비밀번호도 언제든 사용할 수 있습니다.',
+      '指纹解锁': '지문 잠금 해제',
       '玻璃透明度': '유리 투명도',
       'PBKDF2-HMAC-SHA256（210,000 次）': 'PBKDF2-HMAC-SHA256(210,000회)',
       '输入主密码': '마스터 비밀번호 입력',
@@ -1609,8 +1681,17 @@
         origAttr.set(el, store);
       }
       let src = store[attr];
+      if (src !== undefined) {
+        // 业务代码改写了属性（既不是上次记录的原文，也不是原文的当前译文）→ 以新值作为新的原文
+        const table = DICT[lang];
+        const translated =
+          lang !== 'zh-Hans' && table && Object.prototype.hasOwnProperty.call(table, src)
+            ? table[src]
+            : src;
+        if (cur !== src && cur !== translated) src = undefined;
+      }
       if (src === undefined) {
-        if (!/[\u4e00-\u9fff]/.test(cur)) continue;
+        if (!/[\u4e00-\u9fff]/.test(cur)) { store[attr] = cur; continue; }
         src = cur;
         store[attr] = src;
       }
