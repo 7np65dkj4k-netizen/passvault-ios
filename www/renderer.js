@@ -329,6 +329,11 @@ function applyLanguage(lang, persist) {
 /* ============================== 版本更新内容弹窗 ============================== */
 
 const RELEASE_NOTES = {
+  '2.1.13': [
+    ['底部导航栏恢复正常大小', '底部导航栏恢复到 66pt 高度、左右各 22pt 边距，三个标签严格等宽；选中的液态玻璃胶囊按单个标签槽位完整显示，点击和拖动切换照常带弹簧动画。图标和文字重新回到最上层，不再发灰、重影或被截断。'],
+    ['左侧分类抽屉换回通透的磨砂玻璃', '打开抽屉时底部导航栏会完全隐藏，关掉后自动恢复；抽屉面板改成真正的液态磨砂玻璃，底层内容会化成柔和的色块透出来，文字不会叠在抽屉上；选中的分类气泡更亮、更立体。'],
+    ['加号球拖动不再乱跳、打开侧边栏不再闪黑边', '按住右侧加号球拖动时位置跟手、不再跳动；打开左侧抽屉时页面不再缩一下再弹回，也不会露出黑边。']
+  ],
   '2.1.10': [
     ['桌面图标会跟着系统变白 / 变黑', '「设置 → 外观 → 桌面图标」里能看到当前系统的主屏幕图标：安卓是蓝 X 图标，苹果是苹果钥匙孔图标。图标会跟随手机系统的浅色 / 深色自动切换：浅色模式白底、深色模式黑底，不用自己手动改。'],
     ['新版本大更新介绍', '升级后第一次打开，更新内容弹窗点「知道了」之后，会接着弹出新版本的大更新介绍海报；看完再点一次「知道了」，以后就不会再弹出了。']
@@ -362,9 +367,18 @@ const RELEASE_NOTES = {
 
 // 本次更新 + 上次更新，分两组展示
 const RELEASE_GROUPS = [
-  { v: '2.1.10', label: '本次更新' },
-  { v: '2.1.9', label: '上次更新' }
+  { v: '2.1.13', label: '本次更新' },
+  { v: '2.1.10', label: '上次更新' }
 ];
+
+// 当前版本对应的更新内容版本：如果当前版本没单独写条目（只做了小优化），
+// 回退到最近一个有内容的版本，保证「更新内容」按钮和登录后的更新介绍永远不会打不开
+function releaseNotesVersion() {
+  if (Array.isArray(RELEASE_NOTES[APP_VERSION]) && RELEASE_NOTES[APP_VERSION].length) return APP_VERSION;
+  const g = RELEASE_GROUPS.find((x) => Array.isArray(RELEASE_NOTES[x.v]) && RELEASE_NOTES[x.v].length);
+  if (g) return g.v;
+  return Object.keys(RELEASE_NOTES).find((k) => Array.isArray(RELEASE_NOTES[k]) && RELEASE_NOTES[k].length) || '';
+}
 
 let whatsNewOpen = false;
 let majorUpdateOpen = false;
@@ -415,7 +429,7 @@ function renderWhatsNew() {
 }
 
 function showWhatsNew() {
-  if (!RELEASE_NOTES[APP_VERSION]) return;
+  if (!releaseNotesVersion()) return;
   whatsNewOpen = true;
   // 弹窗显示时隐藏底部悬浮导航栏（原生 + 网页降级），关闭后恢复
   document.documentElement.classList.add('wn-open');
@@ -474,7 +488,7 @@ function closeMajorUpdate(save) {
 }
 
 function maybeShowWhatsNew() {
-  if (!RELEASE_NOTES[APP_VERSION]) return false;
+  if (!releaseNotesVersion()) return false;
   if (seenVersion === APP_VERSION) return false;
   showWhatsNew();
   return true;
