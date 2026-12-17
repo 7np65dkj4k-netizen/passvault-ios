@@ -4,7 +4,7 @@ const api = window.passvault;
 /** 翻译助手（i18n.js 负责具体语言） */
 const t = (text, vars) => (window.I18N ? window.I18N.t(text, vars) : String(text));
 
-const APP_VERSION = '2.1.13';
+const APP_VERSION = '2.1.14';
 
 /* ============================== 状态 ============================== */
 
@@ -329,6 +329,10 @@ function applyLanguage(lang, persist) {
 /* ============================== 版本更新内容弹窗 ============================== */
 
 const RELEASE_NOTES = {
+  '2.1.14': [
+    ['左侧分类抽屉的磨砂玻璃和设计稿一致了', '抽屉面板换成通透的磨砂玻璃：底层的彩色图标和卡片会化成柔和的色块透出来，文字被模糊掉不会叠字；面板四周有高光描边和投影，选中的分类是一颗更清晰的白色玻璃气泡。'],
+    ['更新介绍恢复显示，历史内容一并保留', '升级后第一次进入会弹出更新内容（本次更新 + 上次更新），点「知道了」后会接着弹出大更新介绍海报；设置里的「查看更新内容」随时都能打开。']
+  ],
   '2.1.13': [
     ['底部导航栏恢复正常大小', '底部导航栏恢复到 66pt 高度、左右各 22pt 边距，三个标签严格等宽；选中的液态玻璃胶囊按单个标签槽位完整显示，点击和拖动切换照常带弹簧动画。图标和文字重新回到最上层，不再发灰、重影或被截断。'],
     ['左侧分类抽屉换回通透的磨砂玻璃', '打开抽屉时底部导航栏会完全隐藏，关掉后自动恢复；抽屉面板改成真正的液态磨砂玻璃，底层内容会化成柔和的色块透出来，文字不会叠在抽屉上；选中的分类气泡更亮、更立体。'],
@@ -367,8 +371,8 @@ const RELEASE_NOTES = {
 
 // 本次更新 + 上次更新，分两组展示
 const RELEASE_GROUPS = [
-  { v: '2.1.13', label: '本次更新' },
-  { v: '2.1.10', label: '上次更新' }
+  { v: '2.1.14', label: '本次更新' },
+  { v: '2.1.13', label: '上次更新' }
 ];
 
 // 当前版本对应的更新内容版本：如果当前版本没单独写条目（只做了小优化），
@@ -458,11 +462,11 @@ function closeWhatsNew(save) {
 
 /* ============================== 新版本大更新介绍海报 ============================== */
 
-// 只有这些版本才在大更新后展示介绍海报
+// 大更新介绍海报（2.1.10 做的图）：每次升级后的更新内容之后展示一次
 const MAJOR_UPDATE_POSTERS = ['2.1.10'];
 
 function showMajorUpdate() {
-  if (!MAJOR_UPDATE_POSTERS.includes(APP_VERSION)) return false;
+  if (!MAJOR_UPDATE_POSTERS.length) return false;
   if (seenMajorUpdate === APP_VERSION) return false;
   majorUpdateOpen = true;
   document.documentElement.classList.add('wn-open');

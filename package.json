@@ -1,6 +1,6 @@
 {
   "name": "passvault-ios",
-  "version": "2.1.13",
+  "version": "2.1.14",
   "private": true,
   "description": "PassVault iOS 原生壳（Capacitor）——本地加密密码管理器，液态玻璃界面",
   "scripts": {
