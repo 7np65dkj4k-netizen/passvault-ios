@@ -64,13 +64,15 @@ jobs:
           /usr/libexec/PlistBuddy -c "Delete :NSFaceIDUsageDescription" "$PLIST" 2>/dev/null || true
           /usr/libexec/PlistBuddy -c "Add :NSFaceIDUsageDescription string '面容解锁用于验证你的身份并解锁本地加密的密码库，面容数据不会离开这台设备。'" "$PLIST"
 
-      # 用自定义的应用图标（www/icons/icon-1024.png）覆盖 Capacitor 模板默认图标
-      - name: Apply app icon
+      # 应用图标（苹果系统）：苹果钥匙孔图标，带浅色 / 深色两套外观变体，
+      # 系统切到深色模式时主屏幕图标自动变成黑底白苹果（iOS 18+ 外观变体，旧系统用浅色版本）
+      - name: Apply app icons
         run: |
-          ICON=ios/App/App/Assets.xcassets/AppIcon.appiconset/AppIcon-512@2x.png
-          mkdir -p "$(dirname "$ICON")"
-          cp www/icons/icon-1024.png "$ICON"
-          sips -g pixelWidth -g pixelHeight "$ICON"
+          ICONS=ios/App/App/Assets.xcassets
+          rm -rf "$ICONS/AppIcon.appiconset"
+          cp -R native/ios/icons/AppIcon.appiconset "$ICONS/"
+          ls -la "$ICONS/AppIcon.appiconset"
+          sips -g pixelWidth -g pixelHeight "$ICONS/AppIcon.appiconset/AppIcon-Light.png" "$ICONS/AppIcon.appiconset/AppIcon-Dark.png"
 
       - name: Build unsigned app
         run: |

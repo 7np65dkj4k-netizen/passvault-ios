@@ -1,7 +1,7 @@
 /* PassVault PWA Service Worker：网络优先 + 离线回退缓存 */
 'use strict';
 
-const CACHE = 'passvault-v14';
+const CACHE = 'passvault-v15';
 const ASSETS = [
   './',
   './index.html',

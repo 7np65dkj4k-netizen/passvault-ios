@@ -55,11 +55,15 @@ jobs:
       - name: Sync web assets
         run: npx cap sync android
 
-      # 自定义图标（由用户提供的原图矢量重建生成的高清 mipmap）
+      # 自定义图标（安卓系统）：PassVault 蓝 X 自适应图标，背景色放在 values / values-night 里，
+      # 浅色模式白底、深色模式黑底，跟随系统自动切换
       - name: Apply app icons
         run: |
           cp -r android-res/mipmap-* android/app/src/main/res/
-          ls -la android/app/src/main/res/mipmap-xxxhdpi/
+          mkdir -p android/app/src/main/res/values android/app/src/main/res/values-night
+          cp android-res/values/pv_colors.xml android/app/src/main/res/values/
+          cp android-res/values-night/pv_colors.xml android/app/src/main/res/values-night/
+          ls -la android/app/src/main/res/mipmap-anydpi-v26/ android/app/src/main/res/mipmap-xxxhdpi/
 
       # 版本号 / 签名配置 / 权限（加 USE_BIOMETRIC、去掉 INTERNET 让应用无联网权限）
       - name: Prepare signing key
@@ -109,13 +113,13 @@ jobs:
       - name: Package APK
         run: |
           APK=android/app/build/outputs/apk/release/app-release.apk
-          cp "$APK" PassVault-android-2.1.9.apk
-          ls -la PassVault-android-2.1.9.apk
-          sha256sum PassVault-android-2.1.9.apk
+          cp "$APK" PassVault-android-2.1.10.apk
+          ls -la PassVault-android-2.1.10.apk
+          sha256sum PassVault-android-2.1.10.apk
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: PassVault-android-apk
-          path: PassVault-android-2.1.9.apk
+          path: PassVault-android-2.1.10.apk
           retention-days: 30

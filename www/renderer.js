@@ -4,7 +4,7 @@ const api = window.passvault;
 /** 翻译助手（i18n.js 负责具体语言） */
 const t = (text, vars) => (window.I18N ? window.I18N.t(text, vars) : String(text));
 
-const APP_VERSION = '2.1.9';
+const APP_VERSION = '2.1.10';
 
 /* ============================== 状态 ============================== */
 
@@ -202,6 +202,27 @@ function applyListSize(pref, persist) {
   }
   return size;
 }
+
+/* ============================== 桌面图标（按系统显示，跟随系统浅色 / 深色） ============================== */
+
+/**
+ * 设置 → 外观 → 桌面图标：
+ *   - 安卓系统：显示安卓的白色 / 黑色（蓝 X）图标
+ *   - 苹果系统：显示苹果的白色 / 黑色（苹果钥匙孔）图标
+ * 主屏幕图标本身由系统浅色 / 深色自动切换，这里把两种模式都展示出来。
+ */
+function syncDesktopIconPreview() {
+  const isAndroid = APP_PLATFORM === 'android';
+  const box = $('app-icon-preview');
+  if (box) box.dataset.platform = isAndroid ? 'android' : 'apple';
+  const note = $('app-icon-note');
+  if (note) {
+    note.textContent = isAndroid
+      ? '安卓系统的桌面图标会跟随系统自动切换：浅色模式白底蓝 X，深色模式黑底蓝 X。'
+      : '苹果系统的桌面图标会跟随系统自动切换：浅色模式白底黑苹果，深色模式黑底白苹果。';
+  }
+}
+
 let themePref = 'auto';
 const systemDarkQuery = window.matchMedia
   ? window.matchMedia('(prefers-color-scheme: dark)')
@@ -308,6 +329,10 @@ function applyLanguage(lang, persist) {
 /* ============================== 版本更新内容弹窗 ============================== */
 
 const RELEASE_NOTES = {
+  '2.1.10': [
+    ['桌面图标会跟着系统变白 / 变黑', '「设置 → 外观 → 桌面图标」里能看到当前系统的主屏幕图标：安卓是蓝 X 图标，苹果是苹果钥匙孔图标。图标会跟随手机系统的浅色 / 深色自动切换：浅色模式白底、深色模式黑底，不用自己手动改。'],
+    ['新版本大更新介绍', '升级后第一次打开，更新内容弹窗点「知道了」之后，会接着弹出新版本的大更新介绍海报；看完再点一次「知道了」，以后就不会再弹出了。']
+  ],
   '2.1.9': [
     ['列表显示变大，还能在设置里调', '列表里每条记录的头像、标题和副标题都放大了，默认「大」接近苹果自带密码 App 的显示效果，一眼更好认；想改大小可以到「设置 → 外观 → 列表显示大小」里选标准 / 大 / 超大，切换马上生效并会记住。'],
     ['每条记录可以从相册选自定义图标', '新建或编辑记录时，标题下面多了「图标」一栏：点「从相册选择」挑一张图片，会自动裁成正方形并压缩保存，列表和详情页都会显示这张图当图标；不选就用标题首字母，也可以点「清除图标」换回首字母，编辑时会自动带出原来的图标。'],
@@ -335,13 +360,16 @@ const RELEASE_NOTES = {
   ]
 };
 
-// 本次更新与之前两次更新合并为同一组展示
+// 本次更新 + 上次更新，分两组展示
 const RELEASE_GROUPS = [
-  { v: '2.1.9', label: '本次更新' }
+  { v: '2.1.10', label: '本次更新' },
+  { v: '2.1.9', label: '上次更新' }
 ];
 
 let whatsNewOpen = false;
+let majorUpdateOpen = false;
 let seenVersion = '';
+let seenMajorUpdate = '';
 let bioAutoPrompted = false;
 let bioAutoTimer = 0;
 
@@ -408,7 +436,40 @@ function closeWhatsNew(save) {
     seenVersion = APP_VERSION;
     call(api.updateSettings, { seenVersion: APP_VERSION }).catch(() => {});
   }
+  // 更新内容点「知道了」后，继续弹出新版本大更新介绍海报（只弹一次）
+  if (save && showMajorUpdate()) return;
   // 更新弹窗关掉后，再自动弹出面容 / 指纹验证
+  scheduleAutoBioPrompt();
+}
+
+/* ============================== 新版本大更新介绍海报 ============================== */
+
+// 只有这些版本才在大更新后展示介绍海报
+const MAJOR_UPDATE_POSTERS = ['2.1.10'];
+
+function showMajorUpdate() {
+  if (!MAJOR_UPDATE_POSTERS.includes(APP_VERSION)) return false;
+  if (seenMajorUpdate === APP_VERSION) return false;
+  majorUpdateOpen = true;
+  document.documentElement.classList.add('wn-open');
+  syncNativeTabBar();
+  show($('major-update-modal'));
+  const sc = $('mu-scroll');
+  if (sc) sc.scrollTop = 0;
+  return true;
+}
+
+function closeMajorUpdate(save) {
+  if (!majorUpdateOpen) return;
+  majorUpdateOpen = false;
+  hide($('major-update-modal'));
+  document.documentElement.classList.remove('wn-open');
+  syncNativeTabBar();
+  if (save && seenMajorUpdate !== APP_VERSION) {
+    seenMajorUpdate = APP_VERSION;
+    call(api.updateSettings, { seenMajorUpdate: APP_VERSION }).catch(() => {});
+  }
+  // 海报关掉后，再自动弹出面容 / 指纹验证
   scheduleAutoBioPrompt();
 }
 
@@ -426,11 +487,11 @@ function scheduleAutoBioPrompt() {
   if (bioAutoPrompted) return;
   if (state.createMode) return;
   if (!$('lock-view') || $('lock-view').classList.contains('hidden')) return;
-  if (whatsNewOpen) return;
+  if (whatsNewOpen || majorUpdateOpen) return;
   if (!(faceIdStatus.enabled && faceIdStatus.available)) return;
   bioAutoTimer = setTimeout(() => {
     if (bioAutoPrompted) return;
-    if (whatsNewOpen) return;
+    if (whatsNewOpen || majorUpdateOpen) return;
     if (!$('lock-view') || $('lock-view').classList.contains('hidden')) return;
     if (!(faceIdStatus.enabled && faceIdStatus.available)) return;
     bioAutoPrompted = true;
@@ -1636,8 +1697,8 @@ function syncNativeTabBar() {
   const detailOpen = $('app-view') && $('app-view').classList.contains('detail-open');
   const activateVisible = $('activate-view') && !$('activate-view').classList.contains('hidden');
   const sidebarOpen = $('app-view') && $('app-view').classList.contains('sidebar-open');
-  // 「发现新内容」更新弹窗显示、或侧边栏抽屉打开时隐藏底部悬浮导航栏，关闭后恢复
-  const visible = !!appVisible && !lockHidden && !detailOpen && !activateVisible && !whatsNewOpen && !sidebarOpen;
+  // 「发现新内容」更新弹窗 / 大更新介绍海报显示、或侧边栏抽屉打开时隐藏底部悬浮导航栏，关闭后恢复
+  const visible = !!appVisible && !lockHidden && !detailOpen && !activateVisible && !whatsNewOpen && !majorUpdateOpen && !sidebarOpen;
   const settingsOpen = $('settings-drawer') && $('settings-drawer').classList.contains('open');
   const mailOpen = $('mail-drawer') && $('mail-drawer').classList.contains('open');
   let active = 'list';
@@ -1665,7 +1726,7 @@ function syncNativeChrome() {
   const sidebarOpen = $('app-view') && $('app-view').classList.contains('sidebar-open');
   const settingsOpen = $('settings-drawer') && $('settings-drawer').classList.contains('open');
   const mailOpen = $('mail-drawer') && $('mail-drawer').classList.contains('open');
-  const visible = !!appVisible && !lockHidden && !detailOpen && !activateVisible && !whatsNewOpen && !sidebarOpen && !settingsOpen && !mailOpen;
+  const visible = !!appVisible && !lockHidden && !detailOpen && !activateVisible && !whatsNewOpen && !majorUpdateOpen && !sidebarOpen && !settingsOpen && !mailOpen;
   const query = ($('search') && $('search').value) || '';
   const placeholder = ($('search') && $('search').getAttribute('placeholder')) || '搜索标题、账号、网址';
   const payload = JSON.stringify({ visible, query, placeholder });
@@ -3641,6 +3702,7 @@ function bindEvents() {
     });
   }
 
+
   // 界面语言
   const langList = $('lang-list');
   if (langList) {
@@ -3663,6 +3725,16 @@ function bindEvents() {
   const wnBtn = $('btn-whats-new');
   if (wnBtn) wnBtn.addEventListener('click', () => showWhatsNew());
 
+  // 新版本大更新介绍海报
+  const muClose = $('btn-mu-close');
+  if (muClose) muClose.addEventListener('click', () => closeMajorUpdate(true));
+  const muModal = $('major-update-modal');
+  if (muModal) {
+    muModal.addEventListener('click', (event) => {
+      if (event.target === muModal) closeMajorUpdate(true);
+    });
+  }
+
   // 用户主动去点主密码输入框：取消本次自动弹出的面容 / 指纹验证
   const lockCardEl = document.querySelector('.lock-card');
   if (lockCardEl) {
@@ -3680,6 +3752,11 @@ function bindEvents() {
   });
 
   document.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape' && majorUpdateOpen) {
+      event.preventDefault();
+      closeMajorUpdate(true);
+      return;
+    }
     if (event.key === 'Escape' && whatsNewOpen) {
       event.preventDefault();
       closeWhatsNew(true);
@@ -4467,10 +4544,12 @@ function mountKeyboardAvoidance() {
     APP_PLATFORM = (info && info.platform) || 'web';
     const ui = (info && info.ui) || {};
     seenVersion = ui.seenVersion || '';
+    seenMajorUpdate = ui.seenMajorUpdate || '';
     applyTheme(THEMES.includes(ui.theme) ? ui.theme : 'auto', false);
     applyLanguage(ui.language || 'zh-Hans', false);
     applyListSize(ui.listSize, false);
   } catch { APP_PLATFORM = 'web'; }
+  syncDesktopIconPreview();
   renderLanguageList();
   initNativeTabBar();
   restoreGlassAlpha();

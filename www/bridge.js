@@ -691,7 +691,7 @@
     })),
 
     info: wrap(async () => ({
-      version: '2.1.9',
+      version: '2.1.10',
       platform: PLATFORM,
       name: 'PassVault',
       // 非敏感界面设置（主题 / 语言 / 是否开启生物识别 / 已读版本…）解锁前也要能读到
