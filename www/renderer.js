@@ -274,7 +274,7 @@ function applyLanguage(lang, persist) {
 
 const RELEASE_NOTES = {
   '2.1.3': [
-    ['iOS 26 原生液态玻璃底栏', 'iPhone 上改用 iOS 26 官方 SwiftUI 液态玻璃 API 重做悬浮底栏：GlassEffectContainer + .glassEffect + glassEffectID + matchedGeometryEffect，选中项是独立凸起的蓝色玻璃胶囊球，带弹簧动画与触感反馈；旧系统自动回退毛玻璃。'],
+    ['iOS 26 原生液态玻璃底栏', 'iPhone 上改用 iOS 26 官方 SwiftUI 液态玻璃 API 重做悬浮底栏：Apple Music 同款四 Tab（首页 / 广播 / 资料库 / 搜索）、高 68pt 全宽悬浮胶囊、选中项是 1/4 宽的蓝色玻璃胶囊球；搜索页配 Safari 同款三胶囊液态玻璃工具栏；旧系统自动回退毛玻璃。'],
     ['原生底栏与页面联动', '原生底栏切换列表 / 邮箱 / 设置会同步页面状态，进入详情、编辑或锁屏时自动隐藏。'],
     ['键盘弹出不再缩小登录界面', '修复弹出输入法时登录页 logo 收起、卡片上浮缩放的问题：现在键盘出现后登录界面保持原样，只把键盘浮在下方，输入密码时不再整页重排，打字更跟手。'],
     ['解锁动画更顺滑', '解锁成功时整个登录页一起过渡到主界面：锁梁弹开、卡片轻放大淡出、键盘同步收起，进入列表更流畅。'],
@@ -1491,8 +1491,12 @@ function setActiveTab(name) {
   syncNativeTabBar();
 }
 
-/* ---------- iOS 原生液态玻璃底栏（iOS 26 官方 SwiftUI Liquid Glass）联动 ---------- */
+/* ---------- iOS 原生液态玻璃底栏（iOS 26 官方 SwiftUI Liquid Glass）联动 ----------
+ * 原生底栏 4 个 Tab：首页 home / 广播 radio / 资料库 library / 搜索 search
+ *   首页 → 列表；广播 → 邮箱抽屉；资料库 → 设置抽屉；搜索 → 列表 + Safari 风格搜索栏
+ * 原生 Safari 工具栏输入的内容通过 searchQuery 事件同步到网页搜索框 */
 let nativeTabBarActive = false;
+let nativeSearchTab = false;
 let lastNativeTabPayload = '';
 
 function nativeTabBarPlugin() {
@@ -1501,6 +1505,15 @@ function nativeTabBarPlugin() {
   } catch {
     return null;
   }
+}
+
+function applyNativeSearchQuery(query) {
+  const input = $('search');
+  if (!input) return;
+  const q = typeof query === 'string' ? query : '';
+  input.value = q;
+  state.query = q;
+  renderList();
 }
 
 async function initNativeTabBar() {
@@ -1516,19 +1529,33 @@ async function initNativeTabBar() {
     if (p.addListener) {
       p.addListener('tabSelected', (ev) => {
         const tab = ev && ev.tab;
-        if (tab === 'list') {
+        if (tab === 'home' || tab === 'list') {
+          nativeSearchTab = false;
           closeSettings();
           closeMailDrawer();
           closeSidebar();
           setActiveTab('list');
-        } else if (tab === 'mail') {
+        } else if (tab === 'radio' || tab === 'mail') {
+          nativeSearchTab = false;
+          closeSettings();
           closeSidebar();
           openMailDrawer();
-        } else if (tab === 'settings') {
+        } else if (tab === 'library' || tab === 'settings') {
+          nativeSearchTab = false;
+          closeMailDrawer();
           closeSidebar();
           openSettings();
+        } else if (tab === 'search') {
+          closeSettings();
+          closeMailDrawer();
+          closeSidebar();
+          nativeSearchTab = true;
+          setActiveTab('list');
         }
         syncNativeTabBar();
+      });
+      p.addListener('searchQuery', (ev) => {
+        applyNativeSearchQuery(ev && ev.query);
       });
     }
   } catch { /* 忽略 */ }
@@ -1545,8 +1572,13 @@ function syncNativeTabBar() {
   const detailOpen = $('app-view') && $('app-view').classList.contains('detail-open');
   const activateVisible = $('activate-view') && !$('activate-view').classList.contains('hidden');
   const visible = !!appVisible && !lockHidden && !detailOpen && !activateVisible;
-  const active = document.querySelector('.tab-item.active')?.dataset.tab || 'list';
-  const labels = [t('列表'), t('邮箱'), t('设置')];
+  const settingsOpen = $('settings-drawer') && $('settings-drawer').classList.contains('open');
+  const mailOpen = $('mail-drawer') && $('mail-drawer').classList.contains('open');
+  let active = 'home';
+  if (settingsOpen) active = 'library';
+  else if (mailOpen) active = 'radio';
+  else if (nativeSearchTab) active = 'search';
+  const labels = [t('首页'), t('广播'), t('资料库'), t('搜索')];
   const payload = JSON.stringify({ visible, active, labels });
   if (payload === lastNativeTabPayload) return;
   lastNativeTabPayload = payload;
@@ -2058,6 +2090,7 @@ function closeSettings() {
   // 只有邮箱抽屉也没开时才收起 scrim
   if (!isDrawerOpen($('mail-drawer'))) $('drawer-scrim').classList.remove('open');
   finishDrawerClose();
+  syncNativeTabBar();
 }
 
 const AUTO_LOCK_DEFAULT = 5;
@@ -2523,6 +2556,7 @@ function closeMailDrawer() {
 
   if (!isDrawerOpen($('settings-drawer'))) $('drawer-scrim').classList.remove('open');
   finishDrawerClose();
+  syncNativeTabBar();
 }
 
 /* ============================== 壁纸 ============================== */
