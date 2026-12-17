@@ -2,13 +2,13 @@ package com.passvault.app
 
 import android.app.Activity
 import android.graphics.Bitmap
-import android.graphics.PixelCopy
 import android.graphics.RenderEffect
 import android.graphics.RuntimeShader
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.view.Gravity
+import android.view.PixelCopy
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
@@ -51,6 +51,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asComposeRenderEffect
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
@@ -218,7 +219,7 @@ private fun GlassSurface(
     Box(
         modifier = modifier
             .onGloballyPositioned { coords ->
-                val p = coords.positionInRoot()
+                val p = coords.localToRoot(Offset.Zero)
                 posInRoot = IntOffset(p.x.roundToInt(), p.y.roundToInt())
             }
     ) {
@@ -238,7 +239,7 @@ private fun GlassSurface(
                             shader.setFloatUniform("tintAmount", tintAmount)
                             shader.setFloatUniform("fresnel", 0.55f)
                             shader.setFloatUniform("chroma", 1.1f)
-                            renderEffect = RenderEffect.createRuntimeShaderEffect(shader, "content")
+                            renderEffect = RenderEffect.createRuntimeShaderEffect(shader, "content").asComposeRenderEffect()
                         }
                         clip = true
                     }
