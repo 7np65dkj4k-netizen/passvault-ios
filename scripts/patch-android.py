@@ -9,8 +9,8 @@ import re
 import sys
 
 root = sys.argv[1] if len(sys.argv) > 1 else 'android'
-version_name = os.environ.get('ANDROID_VERSION_NAME', '2.1.12')
-version_code = os.environ.get('ANDROID_VERSION_CODE', '22120')
+version_name = os.environ.get('ANDROID_VERSION_NAME', '2.1.13')
+version_code = os.environ.get('ANDROID_VERSION_CODE', '22130')
 store_pass = os.environ.get('ANDROID_KEYSTORE_PASSWORD') or 'PassVault2026Sign'
 key_alias = os.environ.get('ANDROID_KEY_ALIAS') or 'passvault'
 key_pass = os.environ.get('ANDROID_KEY_PASSWORD') or store_pass

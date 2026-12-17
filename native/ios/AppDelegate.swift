@@ -648,8 +648,8 @@ struct NativeOrbView: View {
  * 保留原有内容与顺序：PassVault 标题、全部、分类（登录/银行卡/安全笔记/自定义…）、
  * ＋ 新建分类、底部 邮箱管理 / 设置 / 锁定。
  *   - 遮罩：压暗主页面（浅色 0.24 / 深色 0.42），底栏 / 顶栏 / 悬浮球在抽屉打开期间全部隐藏
- *   - 面板：.regularMaterial 磨砂（背景模糊）+ 0.90 不透明白底（深色 0.90 深灰）
- *     + 柔和渐变 + 高光描边 + 投影；底层列表文字不会透进抽屉造成叠字
+ *   - 面板：iOS 26 官方 .glassEffect(.regular.interactive()) 液态磨砂玻璃（乳白模糊，底层彩色图标透成柔和色块、
+ *     文字被糊掉不叠字）+ 白色渐变 + 高光描边 + 投影；旧系统 .ultraThinMaterial 同款处理
  *   - 选中分类：凸起的白色玻璃气泡（白色渐变 + 内高光描边 + 投影，不再玻璃叠玻璃），
  *     弹簧滑动，可按住拖动切换并轻微拉伸
  *   - 手势：左边缘右滑打开 / 面板右拖关闭，进度 0…1 驱动位移、遮罩变暗、
@@ -727,7 +727,7 @@ struct NativeSidebarView: View {
 
     var body: some View {
         ZStack(alignment: .topLeading) {
-            // 遮罩：压暗主页面，让抽屉面板（0.90 不透明磨砂白底）成为视觉焦点
+            // 遮罩：压暗主页面，让抽屉的磨砂玻璃面板成为视觉焦点
             Rectangle()
                 .fill(Color.black.opacity((isDark ? 0.42 : 0.24) * clampedProgress))
                 .ignoresSafeArea()
@@ -817,17 +817,12 @@ struct NativeSidebarView: View {
 
     private var isDark: Bool { colorScheme == .dark }
 
-    /// 面板底：0.90 不透明磨砂白（深色为 0.90 不透明深灰）——底层列表文字不会透上来造成叠字
-    private var panelBase: Color {
-        isDark ? Color(red: 0.10, green: 0.10, blue: 0.12).opacity(0.90) : Color.white.opacity(0.90)
-    }
-
-    /// 面板上的柔和白色渐变（顶部略亮、中间平、底部略回升，只做质感不降低不透明度）
+    /// 面板上的柔和白色渐变（只提亮质感，不把玻璃盖成实心白板）
     private var panelSheen: LinearGradient {
         LinearGradient(
             colors: isDark
-                ? [Color.white.opacity(0.10), Color.white.opacity(0.02), Color.white.opacity(0.06)]
-                : [Color.white.opacity(0.22), Color.white.opacity(0.03), Color.white.opacity(0.10)],
+                ? [Color.white.opacity(0.12), Color.white.opacity(0.03), Color.white.opacity(0.07)]
+                : [Color.white.opacity(0.26), Color.white.opacity(0.06), Color.white.opacity(0.14)],
             startPoint: .top,
             endPoint: .bottom
         )
@@ -837,22 +832,38 @@ struct NativeSidebarView: View {
     private var panelRim: LinearGradient {
         LinearGradient(
             colors: isDark
-                ? [Color.white.opacity(0.46), Color.white.opacity(0.10), Color.white.opacity(0.24)]
-                : [Color.white.opacity(0.94), Color.white.opacity(0.30), Color.white.opacity(0.52)],
+                ? [Color.white.opacity(0.50), Color.white.opacity(0.12), Color.white.opacity(0.26)]
+                : [Color.white.opacity(0.96), Color.white.opacity(0.34), Color.white.opacity(0.58)],
             startPoint: .topLeading,
             endPoint: .bottomTrailing
         )
     }
 
-    /// 面板背景：系统磨砂材质（背景模糊）+ 0.90 不透明底 + 柔和渐变 + 高光描边。
-    /// 不再用 .glassEffect(.clear)（太透，底层「zzjzj / 呃哥哥」会透上来叠字），也不再整屏重度模糊。
+    /// 面板背景：真正的磨砂玻璃（和设计稿一致）
+    ///   - iOS 26：官方 .glassEffect(.regular.interactive()) 液态玻璃——重度模糊 + 乳白质感，
+    ///     底层的彩色图标/卡片会化成柔和色块透出来（好看），但文字被糊掉、不会出现叠字；
+    ///     不用 .clear（太透，文字会透上来），也不用 0.90 实心白（会变成一块死白板，像偷懒）。
+    ///   - iOS 15–25：.ultraThinMaterial 磨砂 + 白色渐变 + 高光描边。
     private var panelGlass: some View {
         let shape = RoundedRectangle(cornerRadius: 28, style: .continuous)
-        return shape
-            .fill(.regularMaterial)
-            .overlay(shape.fill(panelBase))
-            .overlay(shape.fill(panelSheen))
-            .overlay(shape.strokeBorder(panelRim, lineWidth: 1))
+        if #available(iOS 26.0, *) {
+            return AnyView(
+                GlassEffectContainer(spacing: 10) {
+                    shape
+                        .fill(Color.clear)
+                        .glassEffect(.regular.interactive(), in: shape)
+                }
+                .overlay(shape.fill(panelSheen))
+                .overlay(shape.strokeBorder(panelRim, lineWidth: 1))
+            )
+        } else {
+            return AnyView(
+                shape
+                    .fill(.ultraThinMaterial)
+                    .overlay(shape.fill(panelSheen))
+                    .overlay(shape.strokeBorder(panelRim, lineWidth: 1))
+            )
+        }
     }
 
     // MARK: 分类列表 + 选中玻璃胶囊
@@ -877,15 +888,15 @@ struct NativeSidebarView: View {
         let shape = Capsule(style: .continuous)
         let fill = LinearGradient(
             colors: isDark
-                ? [Color.white.opacity(0.26), Color.white.opacity(0.14), Color.white.opacity(0.19)]
-                : [Color.white.opacity(0.82), Color.white.opacity(0.46), Color.white.opacity(0.60)],
+                ? [Color.white.opacity(0.34), Color.white.opacity(0.18), Color.white.opacity(0.24)]
+                : [Color.white.opacity(0.96), Color.white.opacity(0.80), Color.white.opacity(0.88)],
             startPoint: .top,
             endPoint: .bottom
         )
         let rim = LinearGradient(
             colors: isDark
-                ? [Color.white.opacity(0.42), Color.white.opacity(0.14)]
-                : [Color.white.opacity(0.96), Color.white.opacity(0.52)],
+                ? [Color.white.opacity(0.55), Color.white.opacity(0.18)]
+                : [Color.white.opacity(1.0), Color.white.opacity(0.70)],
             startPoint: .top,
             endPoint: .bottom
         )
@@ -893,8 +904,8 @@ struct NativeSidebarView: View {
             .fill(fill)
             .overlay(shape.strokeBorder(rim, lineWidth: 1))
             .frame(width: max(width - 8, 0), height: rowH)
-            .shadow(color: Color.black.opacity(isDark ? 0.30 : 0.13), radius: 9, x: 0, y: 5)
-            .shadow(color: Color.black.opacity(isDark ? 0.20 : 0.07), radius: 2, x: 0, y: 1)
+            .shadow(color: Color.black.opacity(isDark ? 0.38 : 0.16), radius: 10, x: 0, y: 5)
+            .shadow(color: Color.black.opacity(isDark ? 0.24 : 0.09), radius: 2, x: 0, y: 1)
             .offset(x: 4, y: pillSlot * step)
             .scaleEffect(
                 x: catDragging ? 1 + stretch * 0.10 : 1,
