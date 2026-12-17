@@ -30,6 +30,14 @@ jobs:
       - name: Sync web assets
         run: npx cap sync ios
 
+      # 用官方 SwiftUI Liquid Glass（iOS 26）重写的原生底栏替换模板 AppDelegate / Main.storyboard
+      - name: Apply native Liquid Glass tab bar
+        run: |
+          cp native/ios/AppDelegate.swift ios/App/App/AppDelegate.swift
+          cp native/ios/Main.storyboard ios/App/App/Base.lproj/Main.storyboard
+          grep -n "MainViewController" ios/App/App/Base.lproj/Main.storyboard
+          grep -n "LiquidTabBarPlugin\|GlassEffectContainer" ios/App/App/AppDelegate.swift
+
       # 让 App 的 Documents 目录出现在「文件」App 里，导出的加密备份才能被找到
       # 1) 让 App 的 Documents 目录出现在「文件」App 里，导出的加密备份才能被找到
       # 2) 面容解锁（Face ID）必须声明用途，否则真机调用时会直接崩溃

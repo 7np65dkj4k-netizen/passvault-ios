@@ -1,6 +1,6 @@
 node_modules/
 build/
-ios/
+/ios/
 Payload/
 *.ipa
 passvault-backup-*.json
@@ -8,7 +8,7 @@ passvault-backup-*.json
 .DS_Store
 downloads/
 .pwtest/
-android/
+/android/
 android-signing/
 signing/
 tools/license-private-key.pem

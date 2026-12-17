@@ -691,11 +691,13 @@
     })),
 
     info: wrap(async () => ({
-      version: '2.1.2',
+      version: '2.1.3',
       platform: PLATFORM,
       name: 'PassVault',
       // 非敏感界面设置（主题 / 语言 / 是否开启生物识别 / 已读版本…）解锁前也要能读到
-      ui: await readUiSettings()
+      ui: await readUiSettings(),
+      // iOS 原生液态玻璃底栏（SwiftUI LiquidTabBar 插件）是否可用
+      nativeTabBar: !isAndroid && isNative && !!(window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.LiquidTabBar)
     })),
 
     create: wrap(async (password) => {

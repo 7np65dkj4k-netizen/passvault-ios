@@ -4,7 +4,7 @@ const api = window.passvault;
 /** 翻译助手（i18n.js 负责具体语言） */
 const t = (text, vars) => (window.I18N ? window.I18N.t(text, vars) : String(text));
 
-const APP_VERSION = '2.1.2';
+const APP_VERSION = '2.1.3';
 
 /* ============================== 状态 ============================== */
 
@@ -266,19 +266,22 @@ function applyLanguage(lang, persist) {
     state.settings.language = langPref;
     call(api.updateSettings, { language: langPref }).catch(() => {});
   }
+  syncNativeTabBar();
   return langPref;
 }
 
 /* ============================== 版本更新内容弹窗 ============================== */
 
 const RELEASE_NOTES = {
-  '2.1.2': [
+  '2.1.3': [
+    ['iOS 26 原生液态玻璃底栏', 'iPhone 上改用 iOS 26 官方 SwiftUI 液态玻璃 API 重做悬浮底栏：GlassEffectContainer + .glassEffect + glassEffectID + matchedGeometryEffect，选中项是独立凸起的蓝色玻璃胶囊球，带弹簧动画与触感反馈；旧系统自动回退毛玻璃。'],
+    ['原生底栏与页面联动', '原生底栏切换列表 / 邮箱 / 设置会同步页面状态，进入详情、编辑或锁屏时自动隐藏。'],
+    ['键盘弹出不再缩小登录界面', '修复弹出输入法时登录页 logo 收起、卡片上浮缩放的问题：现在键盘出现后登录界面保持原样，只把键盘浮在下方，输入密码时不再整页重排，打字更跟手。'],
+    ['解锁动画更顺滑', '解锁成功时整个登录页一起过渡到主界面：锁梁弹开、卡片轻放大淡出、键盘同步收起，进入列表更流畅。'],
     ['指纹机型专属图标', '使用指纹解锁的手机，锁屏上的生物识别按钮会显示指纹图标，不再一律显示面容图标。'],
     ['液态玻璃底栏升级', '手机底部导航栏重做：悬浮胶囊玻璃、独立浮起的选中胶囊球、边缘折射高光，切换更顺滑 Q 弹。'],
     ['壁纸重启后自动恢复', '修复设置壁纸后退出重开壁纸失效的问题：壁纸文件单独保存，重新打开 App 会自动恢复上次的壁纸和模糊度。'],
-    ['更新弹窗保留历史内容', '更新弹窗会同时展示本次与上次的更新内容，并标注作者。']
-  ],
-  '2.1.1': [
+    ['更新弹窗保留历史内容', '更新弹窗会同时展示本次与上次的更新内容，并标注作者。'],
     ['切换更顺滑', '列表、邮箱、设置之间切换时，新窗口只做一次干净的滑入，不再两个面板互相叠着滑，看着更自然。'],
     ['新建记录自定义分类', '新建记录时分类选「自定义」，会直接出现输入框，可以当场给新分类起名字。'],
     ['白天 / 黑夜模式', '设置 → 外观新增外观模式：浅色、深色或跟随系统，手机切到深色时 App 会自动变暗。'],
@@ -291,10 +294,9 @@ const RELEASE_NOTES = {
   ]
 };
 
-// 更新弹窗按版本分组展示：本次更新在前，上一版本内容继续保留在后面
+// 本次更新与之前两次更新合并为同一组展示
 const RELEASE_GROUPS = [
-  { v: '2.1.2', label: '本次更新' },
-  { v: '2.1.1', label: '上次更新' }
+  { v: '2.1.3', label: '本次更新' }
 ];
 
 let whatsNewOpen = false;
@@ -614,11 +616,29 @@ function shakeLockCard() {
 }
 
 /** 解锁成功：锁梁弹开 + 卡片淡出，返回一个等动画播完的 Promise */
+/** 收起键盘：解锁动画播放时不希望键盘还占着下半屏 */
+function dismissKeyboard() {
+  try {
+    const ae = document.activeElement;
+    if (ae && typeof ae.blur === 'function') ae.blur();
+  } catch { /* 忽略 */ }
+  try {
+    const K = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.Keyboard;
+    if (K && typeof K.hide === 'function') {
+      const r = K.hide();
+      if (r && typeof r.catch === 'function') r.catch(() => {});
+    }
+  } catch { /* 忽略 */ }
+}
+
 function playUnlockAnimation() {
+  dismissKeyboard();
+  const lockView = $('lock-view');
+  if (lockView) lockView.classList.add('unlocking');
   $('lock-logo').classList.add('unlocking');
   const card = document.querySelector('.lock-card');
   if (card) card.classList.add('done');
-  return new Promise((resolve) => setTimeout(resolve, 400));
+  return new Promise((resolve) => setTimeout(resolve, 460));
 }
 
 /* ---------- 面容解锁（Face ID / Touch ID） ---------- */
@@ -894,6 +914,9 @@ function showLockView(reason) {
   closeMailDrawer();
   setActiveTab('list');
   show($('lock-view'));
+  $('lock-view').classList.remove('unlocking');
+  const lockCardEl = document.querySelector('.lock-card');
+  if (lockCardEl) lockCardEl.classList.remove('done', 'shake');
   $('lock-view').scrollLeft = 0; // 重新锁屏时归零横向滚动，避免聚焦输入框把整页顶偏
 
   // 重置上次的解锁动画状态
@@ -924,6 +947,7 @@ function showLockView(reason) {
   $('lock-view').style.setProperty('--kb-lift', '0px');
   $('lock-view').style.setProperty('--kb-scale', '1');
   refreshFaceIdStatus();
+  syncNativeTabBar();
   setTimeout(() => $('master-password').focus(), 50);
 }
 
@@ -948,6 +972,7 @@ async function showActivateView() {
   if (input) input.value = '';
   hide($('act-error'));
   setActivateLoading(false);
+  syncNativeTabBar();
 }
 
 async function handleActivateSubmit(event) {
@@ -1090,6 +1115,7 @@ async function enterApp() {
   document.documentElement.classList.remove('kb-open');
   $('lock-view').style.setProperty('--kb-lift', '0px');
   $('lock-view').style.setProperty('--kb-scale', '1');
+  $('lock-view').classList.remove('unlocking');
   hide($('lock-view'));
   show($('app-view'));
 
@@ -1121,6 +1147,9 @@ async function enterApp() {
   } else {
     showEmptyState();
   }
+
+  // 原生液态玻璃底栏（iOS 26）显示并同步选中项
+  syncNativeTabBar();
 
   // 升级到新版本后首次进入：弹出本次更新内容（只显示一次）
   maybeShowWhatsNew();
@@ -1428,6 +1457,7 @@ function syncMobileView() {
   const detailVisible = !$('detail-view').classList.contains('hidden');
   const editorVisible = !$('entry-form').classList.contains('hidden');
   appView.classList.toggle('detail-open', detailVisible || editorVisible);
+  syncNativeTabBar();
 }
 
 /* 移动端：左侧分类抽屉 */
@@ -1458,6 +1488,72 @@ function setActiveTab(name) {
     void pill.offsetWidth;
     pill.classList.add('jelly');
   }
+  syncNativeTabBar();
+}
+
+/* ---------- iOS 原生液态玻璃底栏（iOS 26 官方 SwiftUI Liquid Glass）联动 ---------- */
+let nativeTabBarActive = false;
+let lastNativeTabPayload = '';
+
+function nativeTabBarPlugin() {
+  try {
+    return (window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.LiquidTabBar) || null;
+  } catch {
+    return null;
+  }
+}
+
+async function initNativeTabBar() {
+  const p = nativeTabBarPlugin();
+  if (!p || nativeTabBarActive) return;
+  try {
+    const info = p.getInfo ? await p.getInfo() : null;
+    if (info && info.native === false) return; // 旧系统 / 未安装原生底栏：保留网页底栏
+  } catch { /* 没有 getInfo 时按可用处理 */ }
+  nativeTabBarActive = true;
+  document.documentElement.classList.add('native-tabbar');
+  try {
+    if (p.addListener) {
+      p.addListener('tabSelected', (ev) => {
+        const tab = ev && ev.tab;
+        if (tab === 'list') {
+          closeSettings();
+          closeMailDrawer();
+          closeSidebar();
+          setActiveTab('list');
+        } else if (tab === 'mail') {
+          closeSidebar();
+          openMailDrawer();
+        } else if (tab === 'settings') {
+          closeSidebar();
+          openSettings();
+        }
+        syncNativeTabBar();
+      });
+    }
+  } catch { /* 忽略 */ }
+  syncNativeTabBar();
+}
+
+/** 把当前底栏可见性 / 选中项 / 文案同步给原生 SwiftUI 底栏 */
+function syncNativeTabBar() {
+  if (!nativeTabBarActive) return;
+  const p = nativeTabBarPlugin();
+  if (!p || !p.update) return;
+  const lockHidden = $('lock-view') ? !$('lock-view').classList.contains('hidden') : false;
+  const appVisible = $('app-view') && !$('app-view').classList.contains('hidden');
+  const detailOpen = $('app-view') && $('app-view').classList.contains('detail-open');
+  const activateVisible = $('activate-view') && !$('activate-view').classList.contains('hidden');
+  const visible = !!appVisible && !lockHidden && !detailOpen && !activateVisible;
+  const active = document.querySelector('.tab-item.active')?.dataset.tab || 'list';
+  const labels = [t('列表'), t('邮箱'), t('设置')];
+  const payload = JSON.stringify({ visible, active, labels });
+  if (payload === lastNativeTabPayload) return;
+  lastNativeTabPayload = payload;
+  try {
+    const r = p.update({ visible, active, labels });
+    if (r && typeof r.catch === 'function') r.catch(() => {});
+  } catch { /* 忽略 */ }
 }
 
 function showEmptyState() {
@@ -3952,108 +4048,17 @@ function mountGlassOrb() {
  */
 function mountKeyboardAvoidance() {
   const lockView = $('lock-view');
-  const card = document.querySelector('.lock-card');
-  if (!lockView || !card) return;
-
-  let kb = 0;
-  let raf = 0;
-  let settleTimer = 0;
-
-  const isLockVisible = () => !lockView.classList.contains('hidden');
-
-  const apply = () => {
-    raf = 0;
-    const vv = window.visualViewport;
-    const vvKb = vv ? Math.max(0, window.innerHeight - vv.height - vv.offsetTop) : 0;
-    const h = Math.max(kb, vvKb);
-    const active = h > 80 && isLockVisible();
-    document.documentElement.classList.toggle('kb-open', active);
-    if (!active) {
-      lockView.style.setProperty('--kb-lift', '0px');
-      lockView.style.setProperty('--kb-scale', '1');
-      return;
-    }
-    const kbTop = window.innerHeight - h;
-    const ch = card.offsetHeight;
-    const rawTop = (window.innerHeight - ch) / 2;
-    const rawBottom = rawTop + ch;
-    let lift = rawBottom - kbTop + 18;
-    lift = Math.max(0, Math.min(lift, Math.max(0, rawTop - 14)));
-    lockView.style.setProperty('--kb-lift', `${Math.round(lift)}px`);
-    lockView.style.setProperty('--kb-scale', '0.985');
+  if (!lockView) return;
+  // iOS 已设置 Keyboard.resize = none，键盘弹出时 WebView 尺寸不变。
+  // 不再收起品牌区 / 上浮缩放卡片：登录界面保持输入法弹出前的原样，
+  // 只清理可能残留的 kb-open 状态，避免打字时整页重排带来的卡顿。
+  const reset = () => {
+    document.documentElement.classList.remove('kb-open');
+    lockView.style.setProperty('--kb-lift', '0px');
+    lockView.style.setProperty('--kb-scale', '1');
   };
-
-  const schedule = (delay = 0) => {
-    if (delay) {
-      clearTimeout(settleTimer);
-      settleTimer = setTimeout(() => schedule(0), delay);
-      return;
-    }
-    if (!raf) raf = requestAnimationFrame(apply);
-  };
-
-  // 品牌区收起过渡结束后再量一次卡片高度
-  lockView.addEventListener('transitionend', (e) => {
-    if (e.propertyName === 'max-height') schedule();
-  });
-
-  // 原生键盘事件（Capacitor Keyboard 插件）
-  try {
-    const K = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.Keyboard;
-    if (K && K.addListener) {
-      K.addListener('keyboardWillShow', (info) => {
-        kb = (info && info.keyboardHeight) || Math.round(window.innerHeight * 0.38);
-        schedule(); schedule(140); schedule(380);
-      });
-      K.addListener('keyboardDidShow', (info) => {
-        if (info && info.keyboardHeight) kb = info.keyboardHeight;
-        schedule();
-      });
-      K.addListener('keyboardWillHide', () => { kb = 0; schedule(); });
-      K.addListener('keyboardDidHide', () => { kb = 0; schedule(); });
-    }
-  } catch {}
-
-  if (window.visualViewport) {
-    window.visualViewport.addEventListener('resize', () => schedule());
-    window.visualViewport.addEventListener('scroll', () => schedule());
-  }
-  window.addEventListener('resize', () => schedule());
-
-  // 聚焦 / 失焦兜底（无原生事件的环境，例如浏览器里）
-  lockView.addEventListener('focusin', (e) => {
-    if (!e.target.matches('input, textarea')) return;
-    schedule(); schedule(140); schedule(380); schedule(620);
-  });
-  lockView.addEventListener('focusout', () => {
-    setTimeout(() => {
-      const ae = document.activeElement;
-      if (!ae || !lockView.contains(ae) || !ae.matches('input, textarea')) {
-        kb = 0;
-        schedule();
-      }
-    }, 80);
-  });
-
-  // 编辑页 / 抽屉里的输入框：键盘弹出后把输入框滚到键盘上方
-  document.addEventListener('focusin', (e) => {
-    const el = e.target;
-    if (!el || !el.matches || !el.matches('input, textarea')) return;
-    if (lockView.contains(el)) return;
-    setTimeout(() => {
-      const vv = window.visualViewport;
-      const vvKb = vv ? Math.max(0, window.innerHeight - vv.height - vv.offsetTop) : 0;
-      const h = Math.max(kb, vvKb);
-      if (h < 80) return;
-      const scroller = el.closest('.detail-scroll, .drawer-body, .settings-body, .settings-page-body');
-      if (!scroller) return;
-      const er = el.getBoundingClientRect();
-      const limit = window.innerHeight - h - 14;
-      if (er.bottom > limit) {
-        scroller.scrollBy({ top: er.bottom - limit + 10, behavior: 'smooth' });
-      }
-    }, 380);
-  });
+  reset();
+  lockView.addEventListener('focusin', reset);
 }
 
 (async function boot() {
@@ -4068,6 +4073,7 @@ function mountKeyboardAvoidance() {
     applyLanguage(ui.language || 'zh-Hans', false);
   } catch { APP_PLATFORM = 'web'; }
   renderLanguageList();
+  initNativeTabBar();
   restoreGlassAlpha();
   loadEffects();
   bindEffectControls();
