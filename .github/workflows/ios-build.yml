@@ -50,6 +50,10 @@ jobs:
           cp native/ios/Main.storyboard ios/App/App/Base.lproj/Main.storyboard
           grep -n "MainViewController" ios/App/App/Base.lproj/Main.storyboard
           grep -n "LiquidTabBarPlugin\|GlassEffectContainer" ios/App/App/AppDelegate.swift
+          # 水滴凸透镜 Metal 着色器（TabLens.metal）：拷进 App 并加入 Xcode 工程的 Sources 编译阶段
+          python3 scripts/patch-ios.py ios
+          ls -la ios/App/App/TabLens.metal
+          grep -n "TabLens.metal" ios/App/App.xcodeproj/project.pbxproj
 
       # 让 App 的 Documents 目录出现在「文件」App 里，导出的加密备份才能被找到
       # 1) 让 App 的 Documents 目录出现在「文件」App 里，导出的加密备份才能被找到
