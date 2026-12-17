@@ -25,7 +25,17 @@ shutil.copyfile(src, dst)
 print('copied', dst)
 
 s = open(pbx, encoding='utf-8').read()
+
+# 0) 部署目标提到 iOS 15.0：
+#    TabLens.metal 里的 [[stitchable]] 需要 Metal 语言标准 ios-metal2.3 及以上，
+#    而 Capacitor 模板默认 IPHONEOS_DEPLOYMENT_TARGET = 13.0 → 默认只到 metal2.2，
+#    编译报错 "'stitchable' attribute requires Metal language standard ios-metal2.3 or higher"。
+#    iOS 15 对应默认 metal2.4，满足要求（与代码里 LegacyGlassTabBar 的 iOS 15 下限一致）。
+s, n = re.subn(r'IPHONEOS_DEPLOYMENT_TARGET = [0-9.]+;', 'IPHONEOS_DEPLOYMENT_TARGET = 15.0;', s)
+print('deployment target -> 15.0 (x%d)' % n)
+
 if 'TabLens.metal' in s:
+    open(pbx, 'w', encoding='utf-8').write(s)
     print('TabLens.metal already referenced in project.pbxproj')
     sys.exit(0)
 

@@ -66,6 +66,7 @@ jobs:
           python3 scripts/patch-ios.py ios
           ls -la ios/App/App/TabLens.metal
           grep -n "TabLens.metal" ios/App/App.xcodeproj/project.pbxproj
+          grep -n "IPHONEOS_DEPLOYMENT_TARGET" ios/App/App.xcodeproj/project.pbxproj
 
       # 让 App 的 Documents 目录出现在「文件」App 里，导出的加密备份才能被找到
       # 1) 让 App 的 Documents 目录出现在「文件」App 里，导出的加密备份才能被找到
