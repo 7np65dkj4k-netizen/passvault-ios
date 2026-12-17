@@ -1,6 +1,10 @@
 'use strict';
 
 const api = window.passvault;
+/** 翻译助手（i18n.js 负责具体语言） */
+const t = (text, vars) => (window.I18N ? window.I18N.t(text, vars) : String(text));
+
+const APP_VERSION = '2.1.1';
 
 /* ============================== 状态 ============================== */
 
@@ -9,7 +13,7 @@ const state = {
   entries: [],
   categories: [],
   mailAccounts: [],
-  settings: { autoLockMinutes: 5, clipboardSeconds: 20, glassAlpha: 0.55 },
+  settings: { autoLockMinutes: 5, clipboardSeconds: 20, glassAlpha: 0.55, theme: 'auto', language: 'zh-Hans' },
   filter: 'all',
   query: '',
   selectedId: null,
@@ -31,10 +35,10 @@ const FALLBACK_CATEGORIES = [
   { id: 'other', name: '自定义' }
 ];
 
-/** 分类 id → 名称 */
+/** 分类 id → 名称（默认分类名按当前语言显示） */
 function categoryName(id) {
   const found = state.categories.find((c) => c.id === id);
-  return found ? found.name : '自定义';
+  return found ? t(found.name) : t('自定义');
 }
 
 const AVATAR_COLORS = [
@@ -159,6 +163,210 @@ function restoreGlassAlpha() {
   }
 }
 
+/* ============================== 主题（浅色 / 深色 / 跟随系统） ============================== */
+
+const THEMES = ['auto', 'light', 'dark'];
+let themePref = 'auto';
+const systemDarkQuery = window.matchMedia
+  ? window.matchMedia('(prefers-color-scheme: dark)')
+  : { matches: false, addEventListener: null };
+
+function resolvedTheme() {
+  if (themePref === 'dark') return 'dark';
+  if (themePref === 'light') return 'light';
+  return systemDarkQuery.matches ? 'dark' : 'light';
+}
+
+function applyTheme(pref, persist) {
+  themePref = THEMES.includes(pref) ? pref : 'auto';
+  const theme = resolvedTheme();
+  const root = document.documentElement;
+  root.dataset.theme = theme;
+  root.classList.toggle('theme-dark', theme === 'dark');
+  root.style.colorScheme = theme;
+  // 状态栏 & 浏览器主题色同步
+  try {
+    const SB = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.StatusBar;
+    if (SB && SB.setStyle) SB.setStyle({ style: theme === 'dark' ? 'DARK' : 'LIGHT' });
+  } catch { /* 忽略 */ }
+  const meta = document.querySelector('meta[name="theme-color"]');
+  if (meta) meta.setAttribute('content', theme === 'dark' ? '#101013' : '#E8E8E4');
+  syncThemeUi();
+  if (persist) {
+    state.settings.theme = themePref;
+    call(api.updateSettings, { theme: themePref }).catch(() => {});
+  }
+  return theme;
+}
+
+function syncThemeUi() {
+  const seg = $('s-theme-seg');
+  if (seg) updateSegmented(seg, themePref);
+}
+
+if (systemDarkQuery && systemDarkQuery.addEventListener) {
+  systemDarkQuery.addEventListener('change', () => {
+    if (themePref === 'auto') applyTheme('auto', false);
+  });
+}
+
+/* ============================== 语言 ============================== */
+
+let langPref = 'zh-Hans';
+
+function renderLanguageList() {
+  const list = $('lang-list');
+  if (!list || !window.I18N) return;
+  list.textContent = '';
+  for (const lang of window.I18N.LANGS) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'lang-option' + (lang.id === langPref ? ' active' : '');
+    btn.dataset.lang = lang.id;
+    btn.setAttribute('role', 'radio');
+    btn.setAttribute('aria-checked', lang.id === langPref ? 'true' : 'false');
+    const name = document.createElement('span');
+    name.className = 'lang-name';
+    name.textContent = lang.name;
+    name.dataset.noI18n = '1';
+    const check = document.createElement('span');
+    check.className = 'lang-check';
+    check.setAttribute('aria-hidden', 'true');
+    check.innerHTML =
+      '<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3.2 8.4 L6.6 11.6 L12.8 4.8"/></svg>';
+    btn.append(name, check);
+    list.appendChild(btn);
+  }
+}
+
+function applyLanguage(lang, persist) {
+  langPref = window.I18N ? window.I18N.setLang(lang) : 'zh-Hans';
+  renderLanguageList();
+  // 重新渲染依赖语言的动态内容（分类名 / 下拉选项 / 邮箱列表 / 面容文案）
+  if (!$('app-view').classList.contains('hidden')) {
+    renderCategories();
+    renderCategoryOptions();
+    renderCounts();
+    renderList();
+    renderMailList();
+    if (state.view === 'detail' && state.selectedId) {
+      const entry = state.entries.find((e) => e.id === state.selectedId);
+      if (entry) renderDetail(entry);
+    }
+  }
+  syncFaceIdUi();
+  if (whatsNewOpen) renderWhatsNew();
+  // 设置二级页标题是 t() 动态写入的，切换语言后要同步刷新
+  if (typeof activeSection !== 'undefined' && activeSection && activeSection !== 'home' && SETTINGS_SECTIONS[activeSection]) {
+    const titleEl = $('settings-page-title');
+    if (titleEl) titleEl.textContent = t(SETTINGS_SECTIONS[activeSection].title);
+  }
+  if (persist) {
+    state.settings.language = langPref;
+    call(api.updateSettings, { language: langPref }).catch(() => {});
+  }
+  return langPref;
+}
+
+/* ============================== 版本更新内容弹窗 ============================== */
+
+const RELEASE_NOTES = {
+  '2.1.1': [
+    ['切换更顺滑', '列表、邮箱、设置之间切换时，新窗口只做一次干净的滑入，不再两个面板互相叠着滑，看着更自然。'],
+    ['新建记录自定义分类', '新建记录时分类选「自定义」，会直接出现输入框，可以当场给新分类起名字。'],
+    ['白天 / 黑夜模式', '设置 → 外观新增外观模式：浅色、深色或跟随系统，手机切到深色时 App 会自动变暗。'],
+    ['五种界面语言', '设置 → 语言支持简体中文、繁體中文、日本語、English、한국어，默认简体中文，切换立即生效。'],
+    ['更新内容弹窗', '每次升级到新版本，打开 App 都会弹出这次的更新内容，点「知道了」后不再重复显示。'],
+    ['加号玻璃球更通透', '悬浮的加号球降低了白度、加强了毛玻璃模糊，像一颗真正透光的玻璃珠。'],
+    ['自动面容 / 指纹解锁', '开启面容或指纹解锁后，打开 App 会自动弹出验证，也可以随时改用主密码输入。'],
+    ['登录界面更饱满', '登录页重新排布：顶部品牌区、底部安全特性标签，不再空荡荡。'],
+    ['视觉效果全部生效', '极光背景、卡片 3D 倾斜、密码显影、操作音效四个开关都做了调整，打开就能看到 / 听到变化。']
+  ]
+};
+
+let whatsNewOpen = false;
+let seenVersion = '';
+let bioAutoPrompted = false;
+let bioAutoTimer = 0;
+
+function renderWhatsNew() {
+  const list = $('wn-list');
+  if (!list) return;
+  list.textContent = '';
+  const sub = $('wn-sub');
+  if (sub) sub.textContent = t('新版本 {v} 已就绪，下面是这次的更新内容。', { v: APP_VERSION });
+  (RELEASE_NOTES[APP_VERSION] || []).forEach(([title, desc], i) => {
+    const item = document.createElement('div');
+    item.className = 'wn-item';
+    item.style.animationDelay = `${Math.min(i, 10) * 34}ms`;
+    const num = document.createElement('span');
+    num.className = 'wn-num';
+    num.textContent = String(i + 1);
+    const text = document.createElement('div');
+    text.className = 'wn-text';
+    const h = document.createElement('h4');
+    h.textContent = title;
+    const p = document.createElement('p');
+    p.textContent = desc;
+    text.append(h, p);
+    item.append(num, text);
+    list.appendChild(item);
+  });
+}
+
+function showWhatsNew() {
+  if (!RELEASE_NOTES[APP_VERSION]) return;
+  whatsNewOpen = true;
+  renderWhatsNew();
+  show($('whats-new-modal'));
+  const body = $('wn-list');
+  if (body) body.scrollTop = 0;
+}
+
+function closeWhatsNew(save) {
+  if (!whatsNewOpen) return;
+  whatsNewOpen = false;
+  hide($('whats-new-modal'));
+  if (save && seenVersion !== APP_VERSION) {
+    seenVersion = APP_VERSION;
+    call(api.updateSettings, { seenVersion: APP_VERSION }).catch(() => {});
+  }
+  // 更新弹窗关掉后，再自动弹出面容 / 指纹验证
+  scheduleAutoBioPrompt();
+}
+
+function maybeShowWhatsNew() {
+  if (!RELEASE_NOTES[APP_VERSION]) return false;
+  if (seenVersion === APP_VERSION) return false;
+  showWhatsNew();
+  return true;
+}
+
+/* ============================== 自动面容 / 指纹解锁 ============================== */
+
+function scheduleAutoBioPrompt() {
+  clearTimeout(bioAutoTimer);
+  if (bioAutoPrompted) return;
+  if (state.createMode) return;
+  if (!$('lock-view') || $('lock-view').classList.contains('hidden')) return;
+  if (whatsNewOpen) return;
+  if (!(faceIdStatus.enabled && faceIdStatus.available)) return;
+  bioAutoTimer = setTimeout(() => {
+    if (bioAutoPrompted) return;
+    if (whatsNewOpen) return;
+    if (!$('lock-view') || $('lock-view').classList.contains('hidden')) return;
+    if (!(faceIdStatus.enabled && faceIdStatus.available)) return;
+    bioAutoPrompted = true;
+    handleFaceIdUnlock();
+  }, 460);
+}
+
+/** 用户主动碰了主密码输入框：这次锁屏就不再自动弹生物识别 */
+function cancelPendingAutoBio() {
+  clearTimeout(bioAutoTimer);
+  if (!bioAutoPrompted) bioAutoPrompted = true;
+}
+
 /* ============================== 密码强度 ============================== */
 
 function estimateStrength(password) {
@@ -198,8 +406,8 @@ function renderStrength(password, fillEl, labelEl) {
     if (wrapper) wrapper.classList.add('is-empty');
     fillEl.style.width = '0';
     labelEl.textContent = '';
-    root.style.setProperty('--aurora-color', 'rgba(255,255,255,0.85)');
-    root.style.setProperty('--aurora-color2', 'rgba(255,255,255,0.55)');
+    root.style.setProperty('--aurora-color', 'rgba(255,255,255,0.95)');
+    root.style.setProperty('--aurora-color2', 'rgba(150,160,178,0.42)');
     return;
   }
   if (wrapper) wrapper.classList.remove('is-empty');
@@ -211,8 +419,8 @@ function renderStrength(password, fillEl, labelEl) {
   labelEl.style.color = level ? STRENGTH_COLORS[level] : '';
 
   // 极光背景固定为中性白色柔光：界面不掺任何色相（强度色只用于密码强度条本身）
-  root.style.setProperty('--aurora-color', 'rgba(255,255,255,0.85)');
-  root.style.setProperty('--aurora-color2', 'rgba(255,255,255,0.55)');
+  root.style.setProperty('--aurora-color', 'rgba(255,255,255,0.95)');
+  root.style.setProperty('--aurora-color2', 'rgba(150,160,178,0.42)');
 }
 
 /* ============================== 视觉效果（视觉玩具） ============================== */
@@ -300,17 +508,20 @@ function bindEffectControls() {
 }
 
 /* 列表卡片 3D 倾斜：跟指针微倾斜 */
+const TILT_SELECTOR = '.entry-item, .detail-card, .settings-card, .mail-item, .quick-chip';
+
 function installTilt() {
   document.addEventListener('pointermove', (e) => {
     if (!document.documentElement.classList.contains('effects-tilt')) {
       if (lastTiltEl) { lastTiltEl.classList.remove('tilting'); lastTiltEl = null; }
       return;
     }
-    const item = e.target && e.target.closest ? e.target.closest('.entry-item') : null;
+    const item = e.target && e.target.closest ? e.target.closest(TILT_SELECTOR) : null;
     if (lastTiltEl && lastTiltEl !== item) lastTiltEl.classList.remove('tilting');
     lastTiltEl = item;
     if (!item) return;
     const r = item.getBoundingClientRect();
+    if (!r.width || !r.height) return;
     const px = (e.clientX - r.left) / r.width - 0.5;
     const py = (e.clientY - r.top) / r.height - 0.5;
     const deg = Number(effects.tiltDeg) || 0;
@@ -329,7 +540,7 @@ function playSound(kind) {
     audioCtx = audioCtx || new AC();
     if (audioCtx.state === 'suspended') audioCtx.resume();
     const now = audioCtx.currentTime;
-    const vol = (Number(effects.soundVolume) || 0) / 100 * 0.22;
+    const vol = (Number(effects.soundVolume) || 0) / 100 * 0.5;
     const tones = {
       unlock: [[520, 0], [780, 0.08]],
       copy: [[680, 0]],
@@ -388,11 +599,11 @@ let faceIdConfirmOpen = false;
 
 function faceIdLabel() {
   if (APP_PLATFORM === 'android') {
-    if (faceIdStatus.biometryType === 'face') return '面容';
-    if (faceIdStatus.biometryType === 'touch') return '指纹';
-    return '指纹 / 面容';
+    if (faceIdStatus.biometryType === 'face') return t('面容');
+    if (faceIdStatus.biometryType === 'touch') return t('指纹');
+    return t('指纹 / 面容');
   }
-  return faceIdStatus.biometryType === 'touch' ? '触控 ID' : '面容 ID';
+  return faceIdStatus.biometryType === 'touch' ? t('触控 ID') : t('面容 ID');
 }
 
 async function refreshFaceIdStatus() {
@@ -420,8 +631,8 @@ function syncFaceIdUi() {
     const label = $('faceid-label');
     if (label) {
       label.textContent = isAnd
-        ? `使用${bioText}解锁`
-        : faceIdStatus.biometryType === 'touch' ? '使用触控 ID 解锁' : '使用面容解锁';
+        ? t('使用{name}解锁', { name: bioText })
+        : faceIdStatus.biometryType === 'touch' ? t('使用触控 ID 解锁') : t('使用面容解锁');
     }
   }
 
@@ -434,26 +645,29 @@ function syncFaceIdUi() {
   if (hint) {
     if (!faceIdStatus.supported) {
       hint.textContent = isAnd
-        ? '仅在安卓原生 App 中可用（需设备支持指纹或面容并已录入）。'
-        : '仅在 iPhone 原生 App 中可用（需设备支持面容 ID 并已录入）。';
+        ? t('仅在安卓原生 App 中可用（需设备支持指纹或面容并已录入）。')
+        : t('仅在 iPhone 原生 App 中可用（需设备支持面容 ID 并已录入）。');
     } else if (!faceIdStatus.available) {
       hint.textContent = faceIdStatus.errorCode === '3'
         ? (isAnd
-            ? '尚未录入指纹或面容：请先在系统「设置 → 安全」中录入。'
-            : '尚未录入面容：请先在系统「设置 → 面容 ID 与密码」中录入。')
+            ? t('尚未录入指纹或面容：请先在系统「设置 → 安全」中录入。')
+            : t('尚未录入面容：请先在系统「设置 → 面容 ID 与密码」中录入。'))
         : (isAnd
-            ? '此设备暂不可用生物识别解锁（可能未设置锁屏密码或未录入指纹/面容）。'
-            : '此设备暂不可用面容解锁（可能未设置锁屏密码）。');
+            ? t('此设备暂不可用生物识别解锁（可能未设置锁屏密码或未录入指纹/面容）。')
+            : t('此设备暂不可用面容解锁（可能未设置锁屏密码）。'));
     } else if (faceIdStatus.enabled) {
-      hint.textContent = `已开启：锁屏时可以用${bioText}快速解锁保险库。`;
+      hint.textContent = t('已开启：锁屏时可以用{name}快速解锁保险库。', { name: bioText });
     } else {
       hint.textContent = isAnd
-        ? '开启后，锁屏时验证指纹或面容即可解锁保险库，主密码仍可随时使用。'
-        : '开启后，锁屏时刷一下脸即可解锁保险库，主密码仍可随时使用。';
+        ? t('开启后，锁屏时验证指纹或面容即可解锁保险库，主密码仍可随时使用。')
+        : t('开启后，锁屏时刷一下脸即可解锁保险库，主密码仍可随时使用。');
     }
   }
   const confirm = $('faceid-confirm');
   if (confirm) confirm.classList.toggle('hidden', !(faceIdConfirmOpen && !faceIdStatus.enabled));
+
+  // 锁屏可见且已开启生物识别：自动弹出一次验证（每次锁屏只自动弹一次）
+  scheduleAutoBioPrompt();
 }
 
 async function handleFaceIdUnlock() {
@@ -496,7 +710,7 @@ async function handleFaceIdEnable() {
     faceIdConfirmOpen = false;
     input.value = '';
     await refreshFaceIdStatus();
-    toast(`${faceIdLabel()}解锁已开启`);
+    toast(t('{name}解锁已开启', { name: faceIdLabel() }));
   } catch (err) {
     toast(err.message);
     input.select();
@@ -515,17 +729,19 @@ async function initLockView() {
   }
 
   state.createMode = !status.exists;
+  bioAutoPrompted = false;
 
   if (state.createMode) {
-    $('lock-subtitle').textContent = '第一次使用 · 设置你的主密码';
-    $('lock-submit-label').textContent = '创建保险库';
+    $('lock-subtitle').textContent = t('第一次使用 · 设置你的主密码');
+    $('lock-submit-label').textContent = t('创建保险库');
     show($('confirm-group'));
     show($('lock-warning'));
-    $('lock-warning').textContent =
-      '主密码不会被保存在任何地方，忘记它数据就无法恢复。建议用一句只有你记得的长句子。';
+    $('lock-warning').textContent = t(
+      '主密码不会被保存在任何地方，忘记它数据就无法恢复。建议用一句只有你记得的长句子。'
+    );
   } else {
-    $('lock-subtitle').textContent = '本地加密 · 主密码只有你知道';
-    $('lock-submit-label').textContent = '解锁';
+    $('lock-subtitle').textContent = t('本地加密 · 主密码只有你知道');
+    $('lock-submit-label').textContent = t('解锁');
     hide($('confirm-group'));
     hide($('lock-warning'));
   }
@@ -552,13 +768,13 @@ async function handleLockSubmit(event) {
 
   hide(errorBox);
 
-  if (!password) return showError('请输入主密码');
+  if (!password) return showError(t('请输入主密码'));
 
   if (state.createMode) {
-    if (password.length < 8) return showError('主密码至少 8 位');
-    if (password !== confirm) return showError('两次输入的主密码不一致');
+    if (password.length < 8) return showError(t('主密码至少 8 位'));
+    if (password !== confirm) return showError(t('两次输入的主密码不一致'));
 
-    setLockButtonLoading(true, '正在创建…');
+    setLockButtonLoading(true, t('正在创建…'));
     try {
       await call(api.create, password);
       await playUnlockAnimation();
@@ -566,12 +782,12 @@ async function handleLockSubmit(event) {
     } catch (err) {
       showError(err.message);
     } finally {
-      setLockButtonLoading(false, state.createMode ? '创建保险库' : '解锁');
+      setLockButtonLoading(false, state.createMode ? t('创建保险库') : t('解锁'));
     }
     return;
   }
 
-  setLockButtonLoading(true, '正在解密…');
+  setLockButtonLoading(true, t('正在解密…'));
   try {
     await call(api.unlock, password);
     playSound('unlock');
@@ -582,7 +798,7 @@ async function handleLockSubmit(event) {
     $('master-password').value = '';
     $('master-password').focus();
   } finally {
-    setLockButtonLoading(false, '解锁');
+    setLockButtonLoading(false, t('解锁'));
   }
 }
 
@@ -603,8 +819,10 @@ function showLockView(reason) {
   show($('lock-view'));
 
   // 重置上次的解锁动画状态
-  $('lock-submit-label').textContent = '解锁';
-  setLockButtonLoading(false, '解锁');
+  bioAutoPrompted = false;
+  clearTimeout(bioAutoTimer);
+  $('lock-submit-label').textContent = t('解锁');
+  setLockButtonLoading(false, t('解锁'));
   $('lock-logo').classList.remove('unlocking');
   const lockCard = document.querySelector('.lock-card');
   if (lockCard) lockCard.classList.remove('done', 'shake');
@@ -614,11 +832,11 @@ function showLockView(reason) {
   $('master-confirm').value = '';
 
   if (reason === 'idle') {
-    $('lock-subtitle').textContent = '闲置超时，已自动锁定';
+    $('lock-subtitle').textContent = t('闲置超时，已自动锁定');
   } else if (reason === 'imported') {
-    $('lock-subtitle').textContent = '已导入备份，请用该备份的主密码解锁';
+    $('lock-subtitle').textContent = t('已导入备份，请用该备份的主密码解锁');
   } else {
-    $('lock-subtitle').textContent = '本地加密 · 主密码只有你知道';
+    $('lock-subtitle').textContent = t('本地加密 · 主密码只有你知道');
   }
 
   $('master-password').value = '';
@@ -780,12 +998,15 @@ async function enterApp() {
       ? data.categories
       : FALLBACK_CATEGORIES.map((c) => ({ ...c }));
   state.mailAccounts = Array.isArray(data.mailAccounts) ? data.mailAccounts : [];
-  state.settings = { glassAlpha: 0.55, ...(data.settings || {}) };
+  state.settings = { glassAlpha: 0.55, theme: 'auto', language: 'zh-Hans', ...(data.settings || {}) };
   state.filter = 'all';
   state.query = '';
   state.editingCategoryId = null;
   $('search').value = '';
 
+  // 应用外观模式与界面语言（保险库里的设置是最终来源）
+  if (THEMES.includes(state.settings.theme)) applyTheme(state.settings.theme, false);
+  if (state.settings.language) applyLanguage(state.settings.language, false);
   applyGlassAlpha(state.settings.glassAlpha);
 
   document.documentElement.classList.remove('kb-open');
@@ -808,6 +1029,9 @@ async function enterApp() {
   } else {
     showEmptyState();
   }
+
+  // 升级到新版本后首次进入：弹出本次更新内容（只显示一次）
+  maybeShowWhatsNew();
 }
 
 /* ============================== 分类 ============================== */
@@ -835,12 +1059,12 @@ function renderCategories() {
       input.className = 'cat-edit-input';
       input.maxLength = 12;
       input.value = cat.name;
-      input.setAttribute('aria-label', '分类名称');
+      input.setAttribute('aria-label', t('分类名称'));
 
       const ok = document.createElement('button');
       ok.type = 'button';
       ok.className = 'cat-edit-ok';
-      ok.title = '保存名称';
+      ok.title = t('保存名称');
       ok.textContent = '✓';
       ok.addEventListener('click', () => commitCategoryEdit(cat.id, input.value));
 
@@ -874,7 +1098,8 @@ function renderCategories() {
     btn.dataset.filter = cat.id;
 
     const label = document.createElement('span');
-    label.textContent = cat.name;
+    label.textContent = t(cat.name);
+    label.dataset.noI18n = '1';
 
     const count = document.createElement('span');
     count.className = 'nav-count';
@@ -886,8 +1111,8 @@ function renderCategories() {
     const edit = document.createElement('button');
     edit.type = 'button';
     edit.className = 'cat-edit';
-    edit.title = '重命名这个分类';
-    edit.setAttribute('aria-label', `重命名分类 ${cat.name}`);
+    edit.title = t('重命名这个分类');
+    edit.setAttribute('aria-label', t('重命名分类 {name}', { name: t(cat.name) }));
     edit.innerHTML =
       '<svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
       '<path d="M11.1 2.6 L13.4 4.9 L5.6 12.7 L2.6 13.4 L3.3 10.4 Z"/></svg>';
@@ -899,8 +1124,8 @@ function renderCategories() {
     const remove = document.createElement('button');
     remove.type = 'button';
     remove.className = 'cat-remove';
-    remove.title = '删除这个分类';
-    remove.setAttribute('aria-label', `删除分类 ${cat.name}`);
+    remove.title = t('删除这个分类');
+    remove.setAttribute('aria-label', t('删除分类 {name}', { name: t(cat.name) }));
     remove.textContent = '×';
     remove.addEventListener('click', (event) => {
       event.stopPropagation();
@@ -943,7 +1168,7 @@ async function commitCategoryEdit(id, rawName) {
       const entry = state.entries.find((e) => e.id === state.selectedId);
       if (entry) renderDetail(entry);
     }
-    toast(`分类已改名为「${saved.name}」`);
+    toast(t('分类已改名为「{name}」', { name: t(saved.name) }));
   } catch (err) {
     toast(err.message);
     renderCategories();
@@ -958,7 +1183,7 @@ function renderCategoryOptions() {
   for (const cat of state.categories) {
     const option = document.createElement('option');
     option.value = cat.id;
-    option.textContent = cat.name;
+    option.textContent = t(cat.name);
     select.appendChild(option);
   }
 
@@ -991,7 +1216,7 @@ async function submitCategory() {
     renderCategories();
     renderCategoryOptions();
     renderCounts();
-    toast(`已添加分类「${cat.name}」`);
+    toast(t('已添加分类「{name}」', { name: t(cat.name) }));
   } catch (err) {
     toast(err.message);
     input.select();
@@ -1018,8 +1243,8 @@ async function handleRemoveCategory(cat) {
     }
     toast(
       res && res.moved > 0
-        ? `已删除分类「${cat.name}」，${res.moved} 条记录已移到「${categoryName(fallback)}」`
-        : `已删除分类「${cat.name}」`
+        ? t('已删除分类「{name}」，{moved} 条记录已移到「{to}」', { name: t(cat.name), moved: res.moved, to: categoryName(fallback) })
+        : t('已删除分类「{name}」', { name: t(cat.name) })
     );
   } catch (err) {
     toast(err.message);
@@ -1220,8 +1445,8 @@ function renderDetail(entry) {
   $('d-subtitle').textContent = categoryName(entry.category);
   const updatedEl = $('d-updated');
   if (updatedEl) {
-    const t = entry.updatedAt || entry.createdAt;
-    updatedEl.textContent = t ? `更新于 ${formatTime(t)}` : '';
+    const ts = entry.updatedAt || entry.createdAt;
+    updatedEl.textContent = ts ? t('更新于 {time}', { time: formatTime(ts) }) : '';
   }
 
   /* 快捷操作条：一眼就能复制 / 编辑 */
@@ -1269,7 +1494,7 @@ function renderDetail(entry) {
       const toggle = makeMiniBtn('显示', () => {
         revealed = !revealed;
         val.textContent = revealed ? value : mask(value);
-        toggle.textContent = revealed ? '隐藏' : '显示';
+        toggle.textContent = revealed ? t('隐藏') : t('显示');
         if (revealed && effects.reveal) {
           val.classList.remove('pw-reveal');
           void val.offsetWidth; // 强制重排，让动画能重新触发
@@ -1294,7 +1519,7 @@ function renderDetail(entry) {
       track.appendChild(fill);
       const lab = document.createElement('span');
       lab.className = 'detail-strength-label';
-      lab.textContent = `密码强度：${st.label || '—'}`;
+      lab.textContent = t('密码强度：{label}', { label: st.label ? t(st.label) : '—' });
       if (st.level) lab.style.color = STRENGTH_COLORS[st.level];
       strength.append(track, lab);
       card.appendChild(strength);
@@ -1342,16 +1567,29 @@ function renderDetail(entry) {
 
 /* ============================== 编辑器 ============================== */
 
+/** 分类选「自定义」(other) 时显示自定义分类名称输入框 */
+function syncCustomCategoryField() {
+  const sel = $('f-category');
+  const group = $('f-custom-cat-group');
+  if (!sel || !group) return;
+  const isOther = sel.value === 'other';
+  group.classList.toggle('hidden', !isOther);
+  if (!isOther) $('f-custom-cat').value = '';
+}
+
 async function openEditor(entry) {
   state.view = 'edit';
   state.editingId = entry ? entry.id : null;
 
   $('editor-title').textContent = entry ? '编辑记录' : '新建记录';
   $('f-title').value = entry?.title || '';
-  const defaultCat = state.categories.some((c) => c.id === 'other')
-    ? 'other'
-    : state.categories[0]?.id || 'other';
+  // 新建时默认选中当前筛选的分类；在「全部/收藏」下默认第一个真实分类（而不是「自定义」，否则会直接弹出命名框）
+  const defaultCat = state.categories.some((c) => c.id === state.filter)
+    ? state.filter
+    : (state.categories.find((c) => c.id !== 'other')?.id || state.categories[0]?.id || 'other');
   $('f-category').value = entry?.category || defaultCat;
+  $('f-custom-cat').value = '';
+  syncCustomCategoryField();
   $('f-username').value = entry?.username || '';
   $('f-password').value = entry?.password || '';
   $('f-url').value = entry?.url || '';
@@ -1399,23 +1637,54 @@ async function refreshGenerator() {
 
 async function handleSaveEntry(event) {
   event.preventDefault();
+  hide($('form-error'));
+
+  if (!$('f-title').value.trim()) {
+    $('form-error').textContent = t('标题不能为空');
+    show($('form-error'));
+    $('f-title').focus();
+    return;
+  }
+
+  // 分类选了「自定义」并且填了新名字：先创建（或复用同名）分类，再把条目归进去
+  let categoryId = $('f-category').value;
+  const customName = String($('f-custom-cat').value || '').trim().slice(0, 12);
+  if (categoryId === 'other' && customName) {
+    const existing = state.categories.find((c) => c.name === customName);
+    if (existing) {
+      categoryId = existing.id;
+    } else {
+      try {
+        const cat = await call(api.addCategory, customName);
+        if (!state.categories.some((c) => c.id === cat.id)) state.categories.push(cat);
+        categoryId = cat.id;
+        renderCategories();
+        renderCategoryOptions();
+        renderCounts();
+      } catch (err) {
+        const again = state.categories.find((c) => c.name === customName);
+        if (again) {
+          categoryId = again.id;
+        } else {
+          $('form-error').textContent = err.message;
+          show($('form-error'));
+          return;
+        }
+      }
+      $('f-category').value = categoryId;
+      syncCustomCategoryField();
+    }
+  }
 
   const payload = {
     id: state.editingId || undefined,
     title: $('f-title').value,
-    category: $('f-category').value,
+    category: categoryId,
     username: $('f-username').value,
     password: $('f-password').value,
     url: $('f-url').value,
     notes: $('f-notes').value
   };
-
-  if (!payload.title.trim()) {
-    $('form-error').textContent = '标题不能为空';
-    show($('form-error'));
-    $('f-title').focus();
-    return;
-  }
 
   try {
     const saved = await call(api.saveEntry, payload);
@@ -1478,6 +1747,7 @@ let activeSection = 'home';
 const SETTINGS_SECTIONS = {
   wallpaper: { title: '壁纸' },
   appearance: { title: '外观' },
+  language: { title: '语言' },
   effects: { title: '视觉效果' },
   security: { title: '安全' },
   master: { title: '主密码' },
@@ -1504,7 +1774,7 @@ function setSettingsSection(name) {
     page.classList.add('hidden');
   } else {
     const meta = SETTINGS_SECTIONS[name];
-    if (meta) $('settings-page-title').textContent = meta.title;
+    if (meta) $('settings-page-title').textContent = t(meta.title);
     page.classList.remove('hidden');
     home.classList.add('hidden');
     document.querySelectorAll('#settings-page-body > .settings-page-content').forEach((content) => {
@@ -1523,50 +1793,83 @@ function setSettingsSection(name) {
 
 /* 抽屉关闭后的收尾定时器：用同一个令牌管理，快速开合时不会互相打架 */
 let drawerCloseTimer = 0;
+const DRAWER_EXIT_MS = 320;
+
+function isDrawerOpen(el) {
+  return !!(el && el.classList.contains('open'));
+}
+
+/** 把抽屉瞬间收起（不播放滑出动画）：用于「设置 ⇄ 邮箱」直接切换时让旧面板立刻让位 */
+function hideDrawerInstant(drawer) {
+  if (!drawer) return;
+  drawer.classList.add('no-anim');
+  drawer.classList.remove('open');
+  drawer.setAttribute('aria-hidden', 'true');
+  void drawer.offsetWidth;
+  drawer.classList.remove('no-anim');
+}
+
+/**
+ * 打开指定抽屉：
+ *   - 如果另一个抽屉开着（从邮箱切到设置 / 从设置切到邮箱），旧面板瞬间收起，
+ *     只让新面板做一次干净的滑入 —— 不会再出现两个全屏面板叠在一起同时滑的卡顿感
+ *   - 同一时间只有一个抽屉在动，动画时长也缩短到 0.32s 且去掉过冲回弹
+ */
+function showDrawer(drawer) {
+  if (!drawer) return;
+  clearTimeout(drawerCloseTimer);
+  const other = drawer.id === 'settings-drawer' ? $('mail-drawer') : $('settings-drawer');
+  if (isDrawerOpen(other)) {
+    if (other.id === 'mail-drawer') {
+      hide($('mail-editor'));
+      mailEditingId = null;
+      $('btn-mail').classList.remove('active');
+    } else {
+      $('btn-settings').classList.remove('active');
+    }
+    hideDrawerInstant(other);
+  }
+  const scrim = $('drawer-scrim');
+  show(scrim);
+  drawer.classList.remove('no-anim');
+  void drawer.offsetWidth; // 先让浏览器算一次「屏外」的初始位置，再加 open 触发过渡
+  drawer.classList.add('open');
+  drawer.setAttribute('aria-hidden', 'false');
+  scrim.classList.add('open');
+}
+
+function finishDrawerClose() {
+  clearTimeout(drawerCloseTimer);
+  drawerCloseTimer = setTimeout(() => {
+    if (isDrawerOpen($('settings-drawer')) || isDrawerOpen($('mail-drawer'))) return;
+    hide($('drawer-scrim'));
+    $('drawer-scrim').classList.remove('open');
+    // 锁屏时不要动底部导航栏的高亮
+    if (!$('app-view').classList.contains('hidden')) setActiveTab('list');
+  }, DRAWER_EXIT_MS);
+}
 
 function openSettings() {
-  clearTimeout(drawerCloseTimer);
-  closeMailDrawer();
   setSettingsSection('home'); // 每次打开回到设置首页（分类卡片列表）
   syncSettingsControls();
   refreshFaceIdStatus();
-  show($('drawer-scrim'));
-  const drawer = $('settings-drawer');
-  drawer.classList.add('open');
-  drawer.setAttribute('aria-hidden', 'false');
-  requestAnimationFrame(() => {
-    if (drawer.classList.contains('open')) $('drawer-scrim').classList.add('open');
-  });
-
   document.querySelectorAll('.nav-item').forEach((n) => n.classList.remove('active'));
   $('btn-settings').classList.add('active');
   setActiveTab('settings');
+  showDrawer($('settings-drawer'));
 }
 
 function closeSettings() {
   const drawer = $('settings-drawer');
-  if (!drawer.classList.contains('open')) return;
+  if (!isDrawerOpen(drawer)) return;
 
   drawer.classList.remove('open');
   drawer.setAttribute('aria-hidden', 'true');
   $('btn-settings').classList.remove('active');
 
   // 只有邮箱抽屉也没开时才收起 scrim
-  const anyOpen = $('mail-drawer').classList.contains('open');
-  if (!anyOpen) $('drawer-scrim').classList.remove('open');
-
-  clearTimeout(drawerCloseTimer);
-  drawerCloseTimer = setTimeout(() => {
-    if (
-      $('settings-drawer').classList.contains('open') ||
-      $('mail-drawer').classList.contains('open')
-    ) {
-      return;
-    }
-    hide($('drawer-scrim'));
-    // 锁屏时不要动底部导航栏的高亮
-    if (!$('app-view').classList.contains('hidden')) setActiveTab('list');
-  }, 340);
+  if (!isDrawerOpen($('mail-drawer'))) $('drawer-scrim').classList.remove('open');
+  finishDrawerClose();
 }
 
 const AUTO_LOCK_DEFAULT = 5;
@@ -1578,8 +1881,13 @@ function setSwitch(el, on) {
 
 function updateSegmented(container, value) {
   container.dataset.value = String(value);
+  // 数值型分段（如自动锁定分钟）按数字比较；外观模式这类字符串值按字符串比较
+  const numeric = !Number.isNaN(Number(value));
   container.querySelectorAll('button[data-value]').forEach((btn) => {
-    btn.classList.toggle('active', Number(btn.dataset.value) === Number(value));
+    const on = numeric
+      ? Number(btn.dataset.value) === Number(value)
+      : btn.dataset.value === String(value);
+    btn.classList.toggle('active', on);
   });
 }
 
@@ -1608,6 +1916,10 @@ function syncSettingsControls() {
   $('s-new2').value = '';
   hide($('settings-error'));
 
+  // 外观模式 / 界面语言
+  syncThemeUi();
+  renderLanguageList();
+
   api.info().then((res) => {
     if (res?.ok) $('about-version').textContent = res.data.version;
   });
@@ -1626,9 +1938,9 @@ async function handleChangeMaster() {
 
   hide(errorBox);
 
-  if (!oldPassword) return fail('请输入当前主密码');
-  if (newPassword.length < 8) return fail('新主密码至少 8 位');
-  if (newPassword !== confirm) return fail('两次输入的新密码不一致');
+  if (!oldPassword) return fail(t('请输入当前主密码'));
+  if (newPassword.length < 8) return fail(t('新主密码至少 8 位'));
+  if (newPassword !== confirm) return fail(t('两次输入的新密码不一致'));
 
   try {
     await call(api.changeMaster, { oldPassword, newPassword });
@@ -1870,7 +2182,7 @@ function renderMailList() {
   const accounts = state.mailAccounts || [];
   const manualEmails = new Set(accounts.map((a) => String(a.email || '').toLowerCase()));
   const auto = mailEntries().filter((e) => !manualEmails.has(emailOf(e).toLowerCase()));
-  $('mail-sub').textContent = `${accounts.length} 个邮箱账号`;
+  $('mail-sub').textContent = t('{n} 个邮箱账号', { n: accounts.length });
 
   // 顶部添加按钮
   const addBtn = document.createElement('button');
@@ -2002,27 +2314,18 @@ function renderMailList() {
 }
 
 function openMailDrawer() {
-  clearTimeout(drawerCloseTimer);
-  closeSettings();
   hide($('mail-editor'));
   mailEditingId = null;
   renderMailList();
-  show($('drawer-scrim'));
-  const drawer = $('mail-drawer');
-  drawer.classList.add('open');
-  drawer.setAttribute('aria-hidden', 'false');
-  requestAnimationFrame(() => {
-    if (drawer.classList.contains('open')) $('drawer-scrim').classList.add('open');
-  });
-
   document.querySelectorAll('.nav-item').forEach((n) => n.classList.remove('active'));
   $('btn-mail').classList.add('active');
   setActiveTab('mail');
+  showDrawer($('mail-drawer'));
 }
 
 function closeMailDrawer() {
   const drawer = $('mail-drawer');
-  if (!drawer.classList.contains('open')) return;
+  if (!isDrawerOpen(drawer)) return;
 
   drawer.classList.remove('open');
   drawer.setAttribute('aria-hidden', 'true');
@@ -2030,20 +2333,8 @@ function closeMailDrawer() {
   mailEditingId = null;
   $('btn-mail').classList.remove('active');
 
-  const anyOpen = $('settings-drawer').classList.contains('open');
-  if (!anyOpen) $('drawer-scrim').classList.remove('open');
-
-  clearTimeout(drawerCloseTimer);
-  drawerCloseTimer = setTimeout(() => {
-    if (
-      $('mail-drawer').classList.contains('open') ||
-      $('settings-drawer').classList.contains('open')
-    ) {
-      return;
-    }
-    hide($('drawer-scrim'));
-    if (!$('app-view').classList.contains('hidden')) setActiveTab('list');
-  }, 340);
+  if (!isDrawerOpen($('settings-drawer'))) $('drawer-scrim').classList.remove('open');
+  finishDrawerClose();
 }
 
 /* ============================== 壁纸 ============================== */
@@ -2166,8 +2457,9 @@ function applyWallpaper(config) {
   }
 
   if (label) {
-    label.textContent =
-      kind === 'none' ? '当前：默认渐变' : `当前：${config.name || '自定义壁纸'}`;
+    label.textContent = kind === 'none'
+      ? t('当前：{v}', { v: t('默认渐变') })
+      : t('当前：{v}', { v: config.name || t('自定义壁纸') });
   }
 
   try {
@@ -2269,9 +2561,7 @@ function renderWallpaperList(data) {
   if (libraries.length === 0) {
     const empty = document.createElement('div');
     empty.className = 'modal-empty';
-    empty.textContent =
-      '没有找到 Steam 库。可以点右上角「添加文件夹」，直接指向壁纸引擎的 ' +
-      'projects 目录，或者任意一个装着壁纸的文件夹。';
+    empty.textContent = t('没有找到 Steam 库。可以点右上角「添加文件夹」，直接指向壁纸引擎的 projects 目录，或者任意一个装着壁纸的文件夹。');
     list.appendChild(empty);
     $('wp-modal-sub').textContent = '未找到 Steam 库';
     return;
@@ -2280,16 +2570,15 @@ function renderWallpaperList(data) {
   if (items.length === 0) {
     const empty = document.createElement('div');
     empty.className = 'modal-empty';
-    empty.textContent =
-      '找到了 Steam 库，但里面没有壁纸引擎的项目。' +
-      '去创意工坊订阅几张，或者用「创建壁纸」做一个，再回来刷新。';
+    empty.textContent = t('找到了 Steam 库，但里面没有壁纸引擎的项目。') +
+      t('去创意工坊订阅几张，或者用「创建壁纸」做一个，再回来刷新。');
     list.appendChild(empty);
-    $('wp-modal-sub').textContent = `已找到 ${libraries.length} 个 Steam 库`;
+    $('wp-modal-sub').textContent = t('已找到 {n} 个 Steam 库', { n: libraries.length });
     return;
   }
 
   $('wp-modal-sub').textContent =
-    `已找到 ${libraries.length} 个 Steam 库 · ${items.length} 张壁纸`;
+    t('已找到 {n} 个 Steam 库 · {m} 张壁纸', { n: libraries.length, m: items.length });
 
   for (const item of items) {
     const btn = document.createElement('button');
@@ -2328,7 +2617,7 @@ function renderWallpaperList(data) {
         applyWallpaper(config);
         await saveWallpaperSetting(config);
         hide($('wp-modal'));
-        toast(`已应用「${item.title}」`);
+        toast(t('已应用「{name}」', { name: item.title }));
       } catch (err) {
         toast(err.message);
       }
@@ -2389,7 +2678,7 @@ function bindEvents() {
           faceIdStatus.enabled = false;
           faceIdConfirmOpen = false;
           syncFaceIdUi();
-          toast(`${faceIdLabel()}解锁已关闭`);
+          toast(t('{name}解锁已关闭', { name: faceIdLabel() }));
         } catch (err) {
           toast(err.message);
         }
@@ -2399,9 +2688,9 @@ function bindEvents() {
         toast(
           faceIdStatus.supported
             ? (APP_PLATFORM === 'android'
-                ? '此设备暂不可用生物识别解锁，请先在系统设置中录入指纹或面容'
-                : '此设备暂不可用面容解锁，请先在系统设置中录入面容 ID')
-            : (APP_PLATFORM === 'android' ? '仅在安卓原生 App 中可用' : '仅在 iPhone 原生 App 中可用')
+                ? t('此设备暂不可用生物识别解锁，请先在系统设置中录入指纹或面容')
+                : t('此设备暂不可用面容解锁，请先在系统设置中录入面容 ID'))
+            : (APP_PLATFORM === 'android' ? t('仅在安卓原生 App 中可用') : t('仅在 iPhone 原生 App 中可用'))
         );
         return;
       }
@@ -2463,7 +2752,15 @@ function bindEvents() {
       const input = $(btn.dataset.reveal);
       const isPassword = input.type === 'password';
       input.type = isPassword ? 'text' : 'password';
-      btn.textContent = isPassword ? '隐藏' : '显示';
+      btn.textContent = isPassword ? t('隐藏') : t('显示');
+      // 密码显影：显示密码时让字符从模糊慢慢浮现
+      if (isPassword && effects.reveal && input.type === 'text') {
+        input.classList.remove('pw-reveal');
+        void input.offsetWidth;
+        input.classList.add('pw-reveal');
+      } else {
+        input.classList.remove('pw-reveal');
+      }
     });
   });
 
@@ -2527,6 +2824,13 @@ function bindEvents() {
   $('entry-form').addEventListener('submit', handleSaveEntry);
   $('f-password').addEventListener('input', () => {
     renderStrength($('f-password').value, $('pw-strength-fill'), $('pw-strength-label'));
+  });
+  $('f-category').addEventListener('change', () => {
+    syncCustomCategoryField();
+    if ($('f-category').value === 'other') {
+      const input = $('f-custom-cat');
+      if (input && !input.value) setTimeout(() => input.focus(), 40);
+    }
   });
 
   $('gen-length').addEventListener('input', () => {
@@ -2614,7 +2918,7 @@ function bindEvents() {
     setSwitch($('s-autolock-toggle'), turningOn);
     $('s-autolock-seg').classList.toggle('disabled', !turningOn);
     await saveAutoLock(minutes);
-    toast(turningOn ? `闲置 ${minutes} 分钟后自动锁定` : '已关闭自动锁定');
+    toast(turningOn ? t('闲置 {n} 分钟后自动锁定', { n: minutes }) : t('已关闭自动锁定'));
   });
 
   $('s-autolock-seg').addEventListener('click', async (event) => {
@@ -2625,7 +2929,7 @@ function bindEvents() {
     setSwitch($('s-autolock-toggle'), true);
     $('s-autolock-seg').classList.remove('disabled');
     await saveAutoLock(minutes);
-    toast(`闲置 ${minutes} 分钟后自动锁定`);
+    toast(t('闲置 {n} 分钟后自动锁定', { n: minutes }));
   });
 
   $('s-clipboard-toggle').addEventListener('click', async () => {
@@ -2637,7 +2941,7 @@ function bindEvents() {
     setSwitch($('s-clipboard-toggle'), turningOn);
     $('s-clipboard-seg').classList.toggle('disabled', !turningOn);
     await saveClipboard(seconds);
-    toast(turningOn ? `复制后 ${seconds} 秒清空剪贴板` : '已关闭剪贴板自动清空');
+    toast(turningOn ? t('复制后 {n} 秒清空剪贴板', { n: seconds }) : t('已关闭剪贴板自动清空'));
   });
 
   $('s-clipboard-seg').addEventListener('click', async (event) => {
@@ -2648,7 +2952,7 @@ function bindEvents() {
     setSwitch($('s-clipboard-toggle'), true);
     $('s-clipboard-seg').classList.remove('disabled');
     await saveClipboard(seconds);
-    toast(`复制后 ${seconds} 秒清空剪贴板`);
+    toast(t('复制后 {n} 秒清空剪贴板', { n: seconds }));
   });
 
   $('btn-change-master').addEventListener('click', handleChangeMaster);
@@ -2709,12 +3013,61 @@ function bindEvents() {
   });
   $('settings-back').addEventListener('click', () => setSettingsSection('home'));
 
+  // 外观模式：跟随系统 / 浅色 / 深色
+  const themeSeg = $('s-theme-seg');
+  if (themeSeg) {
+    themeSeg.addEventListener('click', (event) => {
+      const btn = event.target.closest('button[data-value]');
+      if (!btn) return;
+      applyTheme(btn.dataset.value, true);
+    });
+  }
+
+  // 界面语言
+  const langList = $('lang-list');
+  if (langList) {
+    langList.addEventListener('click', (event) => {
+      const btn = event.target.closest('.lang-option');
+      if (!btn || !btn.dataset.lang) return;
+      applyLanguage(btn.dataset.lang, true);
+    });
+  }
+
+  // 版本更新内容弹窗
+  const wnClose = $('btn-wn-close');
+  if (wnClose) wnClose.addEventListener('click', () => closeWhatsNew(true));
+  const wnModal = $('whats-new-modal');
+  if (wnModal) {
+    wnModal.addEventListener('click', (event) => {
+      if (event.target === wnModal) closeWhatsNew(true);
+    });
+  }
+  const wnBtn = $('btn-whats-new');
+  if (wnBtn) wnBtn.addEventListener('click', () => showWhatsNew());
+
+  // 用户主动去点主密码输入框：取消本次自动弹出的面容 / 指纹验证
+  const lockCardEl = document.querySelector('.lock-card');
+  if (lockCardEl) {
+    lockCardEl.addEventListener('pointerdown', () => {
+      if (!$('lock-view').classList.contains('hidden')) cancelPendingAutoBio();
+    }, { passive: true });
+  }
+  $('master-password').addEventListener('keydown', () => {
+    if (!$('lock-view').classList.contains('hidden')) cancelPendingAutoBio();
+  });
+
   $('s-wp-blur').addEventListener('input', (event) => {
     const px = applyWallpaperBlur(event.target.value);
     $('s-wp-blur-out').textContent = `${px} px`;
   });
 
   document.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape' && whatsNewOpen) {
+      event.preventDefault();
+      closeWhatsNew(true);
+      return;
+    }
+
     if (event.key === 'Escape' && $('app-view').classList.contains('sidebar-open')) {
       event.preventDefault();
       closeSidebar();
@@ -2811,7 +3164,8 @@ function mountGlass() {
 function mountGlassBeads() {
   if (typeof LiquidGlass === 'undefined' || !LiquidGlass.installLens) return;
   const beads = [
-    ['glass-orb', { thickness: 17, ior: 1.62, saturate: 1.25, specular: 0.78, bulge: 1.4 }],
+    // 加号球：降低高光强度、加强模糊，做出更通透的磨砂玻璃珠质感
+    ['glass-orb', { thickness: 17, ior: 1.62, saturate: 1.32, specular: 0.24, bulge: 1.4, blur: 1.3 }],
     ['btn-menu', { thickness: 11, ior: 1.6, saturate: 1.2, specular: 0.68, bulge: 1.32 }],
     ['btn-detail-back', { thickness: 10, ior: 1.6, saturate: 1.2, specular: 0.68, bulge: 1.3 }],
   ];
@@ -3553,11 +3907,16 @@ function mountKeyboardAvoidance() {
 
 (async function boot() {
   bindEvents();
-  // 先取平台信息（iOS / Android / 浏览器预览）
+  // 先取平台信息 + 解锁前也能读的界面设置（主题 / 语言 / 已读版本）
   try {
     const info = await call(api.info);
     APP_PLATFORM = (info && info.platform) || 'web';
+    const ui = (info && info.ui) || {};
+    seenVersion = ui.seenVersion || '';
+    applyTheme(THEMES.includes(ui.theme) ? ui.theme : 'auto', false);
+    applyLanguage(ui.language || 'zh-Hans', false);
   } catch { APP_PLATFORM = 'web'; }
+  renderLanguageList();
   restoreGlassAlpha();
   loadEffects();
   bindEffectControls();

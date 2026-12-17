@@ -41,6 +41,9 @@
   const BIOMETRIC_SERVER = 'passvault.vault'; // Keychain / Keystore 里保存主密码用的 server 标识
   const DEVICE_ID_KEY = 'passvault.deviceid'; // 浏览器预览时的伪设备标识（原生走 Device 插件）
 
+  /** 翻译助手：i18n.js 存在时按当前语言翻译，否则原样返回 */
+  const tr = (text, vars) => (window.I18N && window.I18N.t ? window.I18N.t(text, vars) : String(text));
+
   // 内置分类：最后一个是兜底分类「自定义」（旧版本叫「其他」）
   const DEFAULT_CATEGORIES = [
     { id: 'login', name: '登录' },
@@ -296,7 +299,7 @@
   function bioMessage(err) {
     const code = bioErrorCode(err);
     switch (code) {
-      case '1': return `此设备不支持${bioName()}解锁`;
+      case '1': return tr('此设备不支持{name}解锁', { name: tr(bioName()) });
       case '2': return isAndroid
         ? '生物识别已被系统锁定，请先用主密码解锁设备后再试'
         : '面容尝试次数过多已锁定，请先用主密码解锁设备';
@@ -346,7 +349,7 @@
       try {
         return { ok: true, data: await fn(...args) };
       } catch (err) {
-        return { ok: false, error: err.message || String(err), code: err.code };
+        return { ok: false, error: tr(err.message || String(err)), code: err.code };
       }
     };
   }
@@ -500,9 +503,11 @@
     })),
 
     info: wrap(async () => ({
-      version: '2.1.0',
+      version: '2.1.1',
       platform: PLATFORM,
-      name: 'PassVault'
+      name: 'PassVault',
+      // 非敏感界面设置（主题 / 语言 / 是否开启生物识别 / 已读版本…）解锁前也要能读到
+      ui: await readUiSettings()
     })),
 
     create: wrap(async (password) => {
@@ -517,6 +522,8 @@
           clipboardSeconds: 0,
           glassAlpha: 0.55,
           biometric: false,
+          theme: 'auto',
+          language: 'zh-Hans',
           catsInit: true
         },
         categories: defaultCategories(),
@@ -568,13 +575,14 @@
       if (!state.db) throw new Error('保险库未解锁');
       const entries = state.db.entries || (state.db.entries = []);
       let entry;
+      const now = Date.now();
       if (payload && payload.id) {
         entry = entries.find((e) => e.id === payload.id);
-        if (entry) Object.assign(entry, payload);
+        if (entry) Object.assign(entry, payload, { updatedAt: now });
         else entry = null;
       }
       if (!entry) {
-        entry = { ...payload, id: newId(), createdAt: Date.now() };
+        entry = { ...payload, id: newId(), createdAt: now, updatedAt: now };
         entries.push(entry);
       }
       await persistDb();
@@ -772,7 +780,7 @@
     biometricEnable: wrap(async (password) => {
       if (!state.db) throw new Error('保险库未解锁');
       const bio = bioPlugin();
-      if (!bio || !bio.setCredentials) throw new Error(`此设备不支持${bioName()}解锁`);
+      if (!bio || !bio.setCredentials) throw new Error(tr('此设备不支持{name}解锁', { name: tr(bioName()) }));
       // 开启前必须验证主密码，避免别人拿到已解锁的手机就能偷偷开启面容
       const checkKey = await deriveKey(String(password || ''), fromB64(vault.salt), vault.iter);
       try {
@@ -808,9 +816,9 @@
 
     biometricUnlock: wrap(async () => {
       const ui = await readUiSettings();
-      if (!ui.biometric) throw new Error(`${bioName()}解锁未开启`);
+      if (!ui.biometric) throw new Error(tr('{name}解锁未开启', { name: tr(bioName()) }));
       const bio = bioPlugin();
-      if (!bio || !bio.verifyIdentity) throw new Error(`此设备不支持${bioName()}解锁`);
+      if (!bio || !bio.verifyIdentity) throw new Error(tr('此设备不支持{name}解锁', { name: tr(bioName()) }));
       try {
         const opts = isAndroid
           ? {
@@ -839,12 +847,12 @@
       try {
         cred = await bio.getCredentials({ server: BIOMETRIC_SERVER });
       } catch {
-        const e = new Error(`${bioName()}凭据丢失，请用主密码解锁后在设置中重新开启`);
+        const e = new Error(tr('{name}凭据丢失，请用主密码解锁后在设置中重新开启', { name: tr(bioName()) }));
         e.code = 'nocred';
         throw e;
       }
       const password = cred && cred.password;
-      if (!password) throw new Error(`${bioName()}凭据为空，请用主密码解锁`);
+      if (!password) throw new Error(tr('{name}凭据为空，请用主密码解锁', { name: tr(bioName()) }));
       await unlockWithPassword(password);
       return { canceled: false };
     }),

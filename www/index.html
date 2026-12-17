@@ -30,29 +30,33 @@
 
   <!-- ============================ 锁屏 ============================ -->
   <div id="lock-view" class="lock-view">
+    <!-- 顶部品牌区：玻璃徽标 + 应用名 + 副标题（登录页不再空荡荡） -->
+    <div class="lock-hero">
+      <div class="lock-logo-badge">
+        <span class="lock-logo-halo" aria-hidden="true"></span>
+        <svg class="logo lock-logo" id="lock-logo" viewBox="0 0 48 48" width="54" height="54" aria-hidden="true">
+          <defs>
+            <linearGradient id="logoGrad" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0%" stop-color="#4C4C4C" />
+              <stop offset="100%" stop-color="#262626" />
+            </linearGradient>
+          </defs>
+          <rect x="10" y="21" width="28" height="20" rx="5.5" fill="url(#logoGrad)"/>
+          <path class="lock-shackle" d="M16.5 21 V15.5 a7.5 7.5 0 0 1 15 0 V21"
+                fill="none" stroke="url(#logoGrad)" stroke-width="4.6" stroke-linecap="round"/>
+          <circle cx="24" cy="29.5" r="3.1" fill="#fff"/>
+          <rect x="22.5" y="31" width="3" height="5.6" rx="1.5" fill="#fff"/>
+        </svg>
+      </div>
+      <h1 class="lock-title">PassVault</h1>
+      <p id="lock-subtitle" class="lock-tagline">本地加密 · 主密码只有你知道</p>
+    </div>
+
     <div class="lock-card glass">
       <div class="glass-bg" data-glass data-radius="20" data-band="22" data-scale="28" data-blur="6"></div>
       <div class="lock-sheen" aria-hidden="true"></div>
 
       <div class="glass-inner lock-inner">
-        <div class="lock-brand">
-          <svg class="logo lock-logo" id="lock-logo" viewBox="0 0 48 48" width="46" height="46" aria-hidden="true">
-            <defs>
-              <linearGradient id="logoGrad" x1="0" y1="0" x2="1" y2="1">
-                <stop offset="0%" stop-color="#4C4C4C" />
-                <stop offset="100%" stop-color="#262626" />
-              </linearGradient>
-            </defs>
-            <rect x="10" y="21" width="28" height="20" rx="5.5" fill="url(#logoGrad)"/>
-            <path class="lock-shackle" d="M16.5 21 V15.5 a7.5 7.5 0 0 1 15 0 V21"
-                  fill="none" stroke="url(#logoGrad)" stroke-width="4.6" stroke-linecap="round"/>
-            <circle cx="24" cy="29.5" r="3.1" fill="#fff"/>
-            <rect x="22.5" y="31" width="3" height="5.6" rx="1.5" fill="#fff"/>
-          </svg>
-          <h1>PassVault</h1>
-          <p id="lock-subtitle">本地加密 · 主密码只有你知道</p>
-        </div>
-
         <form id="lock-form" autocomplete="off">
           <div class="form-group">
             <label for="master-password">主密码</label>
@@ -96,6 +100,35 @@
           主密码不会保存在任何地方。忘记它，数据就无法恢复。
         </p>
       </div>
+    </div>
+
+    <!-- 底部安全特性胶囊：填补登录页下半屏的留白 -->
+    <div class="lock-foot" id="lock-foot">
+      <div class="lock-badges">
+        <span class="lock-badge">
+          <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="5" y="10.5" width="14" height="9.5" rx="2.6"/>
+            <path d="M8.2 10.5V8a3.8 3.8 0 0 1 7.6 0v2.5"/>
+          </svg>
+          <span>本地加密</span>
+        </span>
+        <span class="lock-badge">
+          <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M3.5 8.5a13 13 0 0 1 17 0M6.5 12a8.6 8.6 0 0 1 11 0M9.6 15.4a4 4 0 0 1 4.8 0"/>
+            <circle cx="12" cy="18.6" r="0.9" fill="currentColor" stroke="none"/>
+            <path d="M4 4l16 16"/>
+          </svg>
+          <span>零联网</span>
+        </span>
+        <span class="lock-badge">
+          <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M4 8.6V6.8A2.8 2.8 0 0 1 6.8 4h1.8M15.4 4h1.8A2.8 2.8 0 0 1 20 6.8v1.8M20 15.4v1.8a2.8 2.8 0 0 1-2.8 2.8h-1.8M8.6 20H6.8A2.8 2.8 0 0 1 4 17.2v-1.8"/>
+            <path d="M9 9.4v1.4M15 9.4v1.4M12 9.2v4.4M8.7 15.5c.95 1.2 2.05 1.8 3.3 1.8s2.35-.6 3.3-1.8"/>
+          </svg>
+          <span>生物识别解锁</span>
+        </span>
+      </div>
+      <p class="lock-foot-note">离线可用 · 不上传 · 无云端</p>
     </div>
   </div>
 
@@ -276,6 +309,12 @@
               <select id="f-category"></select>
             </div>
 
+            <div class="form-group hidden" id="f-custom-cat-group">
+              <label for="f-custom-cat">自定义分类名称</label>
+              <input type="text" id="f-custom-cat" maxlength="12" placeholder="输入新的分类名称，例如：工作" autocomplete="off" />
+              <p class="muted small-text custom-cat-hint">留空则归入「自定义」分类</p>
+            </div>
+
             <div class="form-group">
               <label for="f-username">账号 / 用户名</label>
               <input type="text" id="f-username" placeholder="邮箱或用户名" maxlength="500" />
@@ -432,6 +471,20 @@
             <span class="settings-card-chev" aria-hidden="true">›</span>
           </button>
 
+          <button type="button" class="settings-card" data-section="language">
+            <span class="settings-card-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="12" cy="12" r="9"/>
+                <path d="M3.2 12h17.6M12 3a14.5 14.5 0 0 1 0 18M12 3a14.5 14.5 0 0 0 0 18"/>
+              </svg>
+            </span>
+            <span class="settings-card-text">
+              <span class="settings-card-title">语言</span>
+              <span class="settings-card-sub">界面语言 · 简体中文 / 繁體 / 日本語 / English / 한국어</span>
+            </span>
+            <span class="settings-card-chev" aria-hidden="true">›</span>
+          </button>
+
           <button type="button" class="settings-card" data-section="effects">
             <span class="settings-card-icon" aria-hidden="true">
               <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
@@ -549,6 +602,16 @@
           <!-- 外观详情 -->
           <div class="settings-page-content" id="page-appearance">
             <section class="settings-section">
+              <h3>外观模式</h3>
+              <p class="muted small-text">选择浅色、深色，或跟随手机系统的外观自动切换。</p>
+              <div class="segmented theme-seg" id="s-theme-seg">
+                <button type="button" data-value="auto">跟随系统</button>
+                <button type="button" data-value="light">浅色</button>
+                <button type="button" data-value="dark">深色</button>
+              </div>
+            </section>
+
+            <section class="settings-section">
               <h3>玻璃透明度</h3>
               <div class="setting-row">
                 <div class="setting-label">
@@ -566,15 +629,24 @@
             </section>
           </div>
 
+          <!-- 语言详情 -->
+          <div class="settings-page-content" id="page-language">
+            <section class="settings-section">
+              <h3>界面语言</h3>
+              <p class="muted small-text">选择应用界面显示的语言，立即生效。</p>
+              <div class="lang-list" id="lang-list" role="radiogroup" aria-label="界面语言"></div>
+            </section>
+          </div>
+
           <!-- 视觉效果详情 -->
           <div class="settings-page-content" id="page-effects">
             <section class="settings-section">
               <h3>极光背景</h3>
-              <p class="muted small-text">背景飘一层极光，颜色随密码强度变化（弱偏红、强偏青），编辑密码时最明显。</p>
+              <p class="muted small-text">背景飘一层流动的柔光，像极光一样缓慢起伏，穿过玻璃时能看到明暗变化。</p>
               <div class="setting-row">
                 <div class="setting-label">
                   <span>极光背景</span>
-                  <small>随密码强度变色的流动光</small>
+                  <small>流动的柔光</small>
                 </div>
                 <button type="button" class="switch" id="fx-aurora-toggle" role="switch" aria-checked="true" aria-label="极光背景">
                   <span class="switch-knob"></span>
@@ -589,7 +661,7 @@
 
             <section class="settings-section">
               <h3>3D 倾斜</h3>
-              <p class="muted small-text">鼠标 / 手指移到列表卡片上时，卡片跟着倾斜，像真的玻璃板。</p>
+              <p class="muted small-text">鼠标 / 手指移到卡片上时，卡片跟着倾斜，像真的玻璃板。</p>
               <div class="setting-row">
                 <div class="setting-label"><span>卡片 3D 倾斜</span><small>悬停时随指针微倾斜</small></div>
                 <button type="button" class="switch" id="fx-tilt-toggle" role="switch" aria-checked="true" aria-label="3D 倾斜">
@@ -747,6 +819,9 @@
               <p class="muted small-text">
                 数据只存在这台手机上，不上传、不同步、没有云端。
               </p>
+              <div class="button-row">
+                <button type="button" class="btn btn-ghost btn-xs" id="btn-whats-new">查看更新内容</button>
+              </div>
             </section>
           </div>
 
@@ -849,10 +924,27 @@
     </div>
   </div>
 
+  <!-- 版本更新内容弹窗（升级后首次打开自动弹出，点「知道了」后不再显示） -->
+  <div class="modal hidden" id="whats-new-modal">
+    <div class="modal-card whats-new-card">
+      <header class="modal-head">
+        <div>
+          <h3 id="wn-title">发现新内容</h3>
+          <p class="muted small-text" id="wn-sub">PassVault 2.1.1</p>
+        </div>
+        <div class="modal-head-actions">
+          <button type="button" class="btn btn-ghost btn-xs" id="btn-wn-close">知道了</button>
+        </div>
+      </header>
+      <div class="modal-body whats-new-body" id="wn-list"></div>
+    </div>
+  </div>
+
   <div class="toast-stack" id="toast-stack"></div>
 
   <script src="liquid-glass.js"></script>
   <script src="license.js"></script>
+  <script src="i18n.js"></script>
   <script src="bridge.js"></script>
   <script src="renderer.js"></script>
 </body>
