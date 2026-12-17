@@ -1563,7 +1563,7 @@ class MainViewController: CAPBridgeViewController, UIGestureRecognizerDelegate {
     private func orbDragBegan() {
         // 若上一次松手的弹簧吸附动画还没结束，先停掉，避免旧动画和新拖拽叠加导致跳动
         view.layer.removeAllAnimations()
-        orb.view.layer.removeAllAnimations()
+        orbHost?.view.layer.removeAllAnimations()
         orbDragStart = CGPoint(x: orbCenterX?.constant ?? 0, y: orbCenterY?.constant ?? 0)
     }
 
