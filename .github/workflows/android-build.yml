@@ -113,13 +113,13 @@ jobs:
       - name: Package APK
         run: |
           APK=android/app/build/outputs/apk/release/app-release.apk
-          cp "$APK" PassVault-android-2.1.11.apk
-          ls -la PassVault-android-2.1.11.apk
-          sha256sum PassVault-android-2.1.11.apk
+          cp "$APK" PassVault-android-2.1.12.apk
+          ls -la PassVault-android-2.1.12.apk
+          sha256sum PassVault-android-2.1.12.apk
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: PassVault-android-apk
-          path: PassVault-android-2.1.11.apk
+          path: PassVault-android-2.1.12.apk
           retention-days: 30

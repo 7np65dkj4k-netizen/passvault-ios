@@ -4,7 +4,7 @@ const api = window.passvault;
 /** 翻译助手（i18n.js 负责具体语言） */
 const t = (text, vars) => (window.I18N ? window.I18N.t(text, vars) : String(text));
 
-const APP_VERSION = '2.1.11';
+const APP_VERSION = '2.1.12';
 
 /* ============================== 状态 ============================== */
 

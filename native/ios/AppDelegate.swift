@@ -36,10 +36,12 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
  *
  * 原地升级原有底部导航栏，保留原来的 3 个 Tab：
  *   列表 list.bullet / 邮箱 envelope / 设置 gearshape
- *   - 外层：App Store 风格悬浮液态玻璃胶囊（高 54pt、左右 20pt、底边离 Home 指示条黑线约 8pt）
- *   - 选中项：独立凸起的透明无色液态玻璃胶囊球（宽 1/3 略小、高 44pt）
+ *   - 外层：App Store 风格悬浮液态玻璃胶囊（高 66pt、左右各 22pt ≈ 屏幕宽 88–90%、
+ *     底边在安全区下沿再往下 9pt）
+ *   - 选中项：独立凸起的透明无色液态玻璃胶囊球（宽 = 单 Tab 槽位 - 10、高 = 底栏高 - 10 ≈ 56pt）
  *     GlassEffectContainer + .glassEffect(.regular.interactive(), in: .capsule)
- *     + glassEffectID + matchedGeometryEffect
+ *     + glassEffectID
+ *   - 图标 / 文字层永远在玻璃之上（不套 Metal layerEffect、不裁切、不缩放）
  *   - 支持手指横向拖动：胶囊球跟手移动、拖动时轻微拉伸、松手 Spring 吸附最近 Tab
  *   - Spring(duration: 0.38, bounce: 0.28) + sensoryFeedback(.selection)
  *   - 旧系统 iOS 15–25 用 .ultraThinMaterial 胶囊回退；iOS 13–14 用网页底栏
@@ -172,82 +174,34 @@ public class LiquidTabBarPlugin: CAPPlugin, CAPBridgedPlugin {
 }
 
 /* ============================================================
- * 水滴凸透镜（Metal .layerEffect，iOS 17+）
- *
- * 图标 / 文字层是透镜的采样源：水滴 SDF 胶囊内做中心放大（约 1.24 倍）
- * + 边缘按 SDF 法线向内折射位移 + Fresnel 白色高光，chroma = 0 无色散。
- * centerX / centerY 实现 Animatable：拖拽跟手、松手弹簧吸附时透镜实时跟随水滴。
+ * 注意（v2.1.12 回归修复）：
+ * 不要把 Metal .layerEffect（TabLens）直接套在 GlassEffectContainer 里的图标 / 文字层上，
+ * 也不要把底栏玻璃拆成 ZStack 里的兄弟 Capsule 和水滴胶囊放进同一个容器：
+ *   - 两个玻璃形状直接做兄弟且距离 < spacing → iOS 26 会把它们融合成一个玻璃团，
+ *     水滴胶囊被底栏玻璃吞掉（选中胶囊消失），玻璃轮廓也被压扁；
+ *   - layerEffect 会把图标 / 文字层渲染成离屏纹理再二次采样混合，玻璃被合成到它上面，
+ *     于是文字发灰、重影、被胶囊边缘截断。
+ * 现在恢复 v2.1.10 验证过的层级：玻璃在 ZStack 外层（图标层之下），图标 / 文字永远在最上层。
+ * TabLens.metal 仍保留在工程里，后续要加透镜时只能作用在玻璃合成之后的整层上。
  * ============================================================ */
-
-@available(iOS 17.0, *)
-struct TabLensModifier: ViewModifier, Animatable {
-    var centerX: CGFloat
-    var centerY: CGFloat
-    var halfW: CGFloat
-    var halfH: CGFloat
-    var cornerRadius: CGFloat
-    var magnify: CGFloat = 1.24
-    var refractPx: CGFloat = 10
-    var rimWidth: CGFloat = 3.2
-    var rimStrength: CGFloat = 0.6
-
-    var animatableData: AnimatablePair<CGFloat, CGFloat> {
-        get { AnimatablePair(centerX, centerY) }
-        set {
-            centerX = newValue.first
-            centerY = newValue.second
-        }
-    }
-
-    func body(content: Content) -> some View {
-        content.layerEffect(
-            ShaderLibrary.tabLens(
-                .float2(Float(centerX), Float(centerY)),
-                .float2(Float(halfW), Float(halfH)),
-                .float(Float(cornerRadius)),
-                .float(Float(magnify)),
-                .float(Float(refractPx)),
-                .float(Float(rimWidth)),
-                .float(Float(rimStrength))
-            ),
-            maxSampleOffset: CGSize(width: 32, height: 24)
-        )
-    }
-}
-
-extension View {
-    /// iOS 17+：给视图叠一层无色水滴透镜（采样自身图层，即图标 / 文字层）；低版本原样返回
-    @ViewBuilder
-    func pvTabLens(center: CGPoint, halfSize: CGSize, cornerRadius: CGFloat) -> some View {
-        if #available(iOS 17.0, *) {
-            self.modifier(TabLensModifier(
-                centerX: center.x,
-                centerY: center.y,
-                halfW: halfSize.width,
-                halfH: halfSize.height,
-                cornerRadius: cornerRadius
-            ))
-        } else {
-            self
-        }
-    }
-}
 
 /* ============================================================
  * iOS 26：官方液态玻璃悬浮胶囊底栏（可横向拖动）
  *
- * 层级（从下到上）：
- *   0) 底栏底层玻璃 Capsule + .glassEffect(.regular.interactive(), in: .capsule)
- *   1) 水滴底层玻璃 Capsule + .glassEffect(...) + glassEffectID（折射底栏背后的页面）
- *   2) 图标 / 文字层（HStack）：位于水滴玻璃之上，是透镜的采样源；
- *      .pvTabLens(...) 再在它上面叠一层 Metal .layerEffect，
- *      水滴 SDF 胶囊内放大图标并让边缘弯折，拖拽时透镜中心跟手移动
+ * 层级（从下到上，和 v2.1.10 一致，真机验证过不会缩水 / 发灰）：
+ *   0) 选中胶囊球：Capsule + .glassEffect(.regular.interactive(), in: .capsule)
+ *      + glassEffectID + 白色高光描边 + 投影，严格对齐选中 Tab 中心
+ *   1) 图标 / 文字层（HStack）：ZStack 最后一个子视图，永远在玻璃之上，
+ *      不套 layerEffect、不裁切、不缩放
+ *   2) 底栏玻璃：.glassEffect(.regular.interactive(), in: .capsule) 加在整个 ZStack 外层
  * ============================================================ */
 
 @available(iOS 26.0, *)
 struct LiquidGlassTabBar_iOS26: View {
     @ObservedObject var model: LiquidTabBarModel
+    @Environment(\.colorScheme) private var colorScheme
     @Namespace private var glassNS
+    private var isDark: Bool { colorScheme == .dark }
     // 胶囊球当前所在槽位（0...count-1）：拖动时跟手，松手按预测落点弹簧吸附
     @State private var pillSlot: CGFloat = 0
     @State private var dragging = false
@@ -265,31 +219,29 @@ struct LiquidGlassTabBar_iOS26: View {
             let maxSlot = CGFloat(count - 1)
             let activeIndex = model.tabs.firstIndex(where: { $0.id == model.active }) ?? 0
             let clampedSlot = min(max(pillSlot, 0), maxSlot)
-            let pillW = max(slotW - 8, 0)           // 水滴胶囊（比原来更宽一点，几乎填满槽位）
-            let pillH = max(h - 8, 0)               // 水滴胶囊（比原来更高一点）
-            let pillScaleX: CGFloat = dragging ? 1 + stretch * 0.18 : 1
-            let pillScaleY: CGFloat = dragging ? 1 - stretch * 0.12 : 1
-            let lensCenter = CGPoint(x: (clampedSlot + 0.5) * slotW, y: h / 2)
-            let lensHalf = CGSize(width: pillW * pillScaleX / 2, height: pillH * pillScaleY / 2)
+            let pillW = max(slotW - 10, 0)          // 胶囊宽 = 单槽位 - 10（约 54–58 高 / 100 宽）
+            let pillH = max(h - 10, 0)              // 底栏高 66 → 胶囊高 56
+            let pillScaleX: CGFloat = dragging ? 1 + stretch * 0.16 : 1
+            let pillScaleY: CGFloat = dragging ? 1 - stretch * 0.10 : 1
+            let pillCenter = CGPoint(x: (clampedSlot + 0.5) * slotW, y: h / 2)
 
             GlassEffectContainer(spacing: 10) {
                 ZStack(alignment: .topLeading) {
-                    // 0) 底栏底层玻璃（官方材质，最底层）
-                    Capsule(style: .continuous)
-                        .fill(Color.clear)
-                        .frame(width: w, height: h)
-                        .glassEffect(.regular.interactive(), in: .capsule)
-
-                    // 1) 水滴底层玻璃：透明无色官方液态玻璃，折射底栏背后的页面内容
+                    // 0) 选中胶囊球：透明无色官方液态玻璃 + 白色高光描边 + 投影，严格对齐选中 Tab 中心
                     Capsule(style: .continuous)
                         .fill(Color.clear)
                         .frame(width: pillW, height: pillH)
                         .glassEffect(.regular.interactive(), in: .capsule)
                         .glassEffectID("selected-pill", in: glassNS)
+                        .overlay(
+                            Capsule(style: .continuous)
+                                .strokeBorder(Color.white.opacity(isDark ? 0.42 : 0.88), lineWidth: 1)
+                        )
+                        .shadow(color: Color.black.opacity(isDark ? 0.30 : 0.10), radius: 6, x: 0, y: 3)
                         .scaleEffect(x: pillScaleX, y: pillScaleY, anchor: .center)
-                        .position(x: lensCenter.x, y: lensCenter.y)
+                        .position(x: pillCenter.x, y: pillCenter.y)
 
-                    // 2) 图标 / 文字层：在水滴玻璃之上，是被透镜采样的图层
+                    // 1) 图标 / 文字层：ZStack 最后一个子视图 → 永远在玻璃之上，清晰、不裁切、不重影
                     HStack(spacing: 0) {
                         ForEach(Array(model.tabs.enumerated()), id: \.element.id) { index, tab in
                             Button {
@@ -301,15 +253,15 @@ struct LiquidGlassTabBar_iOS26: View {
                                 }
                                 model.onSelect?(tab.id)
                             } label: {
-                                VStack(spacing: 2) {
+                                VStack(spacing: 3) {
                                     Image(systemName: tab.icon)
-                                        .font(.system(size: 19, weight: model.active == tab.id ? .bold : .medium))
+                                        .font(.system(size: 20, weight: model.active == tab.id ? .bold : .medium))
                                         .symbolEffect(.bounce, value: model.active == tab.id)
                                     Text(model.label(index))
-                                        .font(.system(size: 10, weight: model.active == tab.id ? .bold : .semibold))
+                                        .font(.system(size: 10.5, weight: model.active == tab.id ? .bold : .semibold))
                                         .lineLimit(1)
                                 }
-                                .foregroundStyle(model.active == tab.id ? Color.primary : Color.primary.opacity(0.58))
+                                .foregroundStyle(model.active == tab.id ? Color.primary : Color.primary.opacity(0.62))
                                 .frame(width: slotW, height: h)
                                 .contentShape(Rectangle())
                             }
@@ -318,13 +270,11 @@ struct LiquidGlassTabBar_iOS26: View {
                         }
                     }
                     .frame(width: w, height: h, alignment: .leading)
-                    .pvTabLens(
-                        center: lensCenter,
-                        halfSize: lensHalf,
-                        cornerRadius: min(lensHalf.width, lensHalf.height)
-                    )
+                    .zIndex(1)
                 }
                 .frame(width: w, height: h)
+                // 2) 底栏玻璃：加在 ZStack 外层（图标层之下、胶囊球之外），不要再拆成 ZStack 里的兄弟 Capsule
+                .glassEffect(.regular.interactive(), in: .capsule)
                 .contentShape(Capsule())
                 .simultaneousGesture(
                     DragGesture(minimumDistance: 8)
@@ -378,12 +328,14 @@ struct LiquidGlassTabBar_iOS26: View {
 }
 
 /* ============================================================
- * iOS 15–25：ultraThinMaterial 降级版底栏（层级同上；iOS 17+ 同样叠 Metal 透镜）
+ * iOS 15–25：ultraThinMaterial 降级版底栏（层级同上；不套 Metal 透镜，避免重影/裁切）
  * ============================================================ */
 
 @available(iOS 15.0, *)
 struct LegacyGlassTabBar: View {
     @ObservedObject var model: LiquidTabBarModel
+    @Environment(\.colorScheme) private var colorScheme
+    private var isDark: Bool { colorScheme == .dark }
     @State private var pillSlot: CGFloat = 0
     @State private var dragging = false
     @State private var stretch: CGFloat = 0
@@ -400,12 +352,11 @@ struct LegacyGlassTabBar: View {
             let maxSlot = CGFloat(count - 1)
             let activeIndex = model.tabs.firstIndex(where: { $0.id == model.active }) ?? 0
             let clampedSlot = min(max(pillSlot, 0), maxSlot)
-            let pillW = max(slotW - 8, 0)
-            let pillH = max(h - 8, 0)
-            let pillScaleX: CGFloat = dragging ? 1 + stretch * 0.18 : 1
-            let pillScaleY: CGFloat = dragging ? 1 - stretch * 0.12 : 1
-            let lensCenter = CGPoint(x: (clampedSlot + 0.5) * slotW, y: h / 2)
-            let lensHalf = CGSize(width: pillW * pillScaleX / 2, height: pillH * pillScaleY / 2)
+            let pillW = max(slotW - 10, 0)
+            let pillH = max(h - 10, 0)
+            let pillScaleX: CGFloat = dragging ? 1 + stretch * 0.16 : 1
+            let pillScaleY: CGFloat = dragging ? 1 - stretch * 0.10 : 1
+            let pillCenter = CGPoint(x: (clampedSlot + 0.5) * slotW, y: h / 2)
 
             ZStack(alignment: .topLeading) {
                 Capsule(style: .continuous)
@@ -421,12 +372,12 @@ struct LegacyGlassTabBar: View {
                     .fill(.ultraThinMaterial)
                     .overlay(
                         Capsule(style: .continuous)
-                            .strokeBorder(Color.white.opacity(0.6), lineWidth: 1)
+                            .strokeBorder(Color.white.opacity(isDark ? 0.42 : 0.75), lineWidth: 1)
                     )
                     .shadow(color: Color.black.opacity(0.14), radius: 6, x: 0, y: 3)
                     .frame(width: pillW, height: pillH)
                     .scaleEffect(x: pillScaleX, y: pillScaleY, anchor: .center)
-                    .position(x: lensCenter.x, y: lensCenter.y)
+                    .position(x: pillCenter.x, y: pillCenter.y)
 
                 HStack(spacing: 0) {
                     ForEach(Array(model.tabs.enumerated()), id: \.element.id) { index, tab in
@@ -439,14 +390,14 @@ struct LegacyGlassTabBar: View {
                             }
                             model.onSelect?(tab.id)
                         } label: {
-                            VStack(spacing: 2) {
+                            VStack(spacing: 3) {
                                 Image(systemName: tab.icon)
-                                    .font(.system(size: 19, weight: model.active == tab.id ? .bold : .medium))
+                                    .font(.system(size: 20, weight: model.active == tab.id ? .bold : .medium))
                                 Text(model.label(index))
-                                    .font(.system(size: 10, weight: model.active == tab.id ? .bold : .semibold))
+                                    .font(.system(size: 10.5, weight: model.active == tab.id ? .bold : .semibold))
                                     .lineLimit(1)
                             }
-                            .foregroundStyle(model.active == tab.id ? Color.primary : Color.primary.opacity(0.58))
+                            .foregroundStyle(model.active == tab.id ? Color.primary : Color.primary.opacity(0.62))
                             .frame(width: slotW, height: h)
                             .contentShape(Rectangle())
                         }
@@ -455,11 +406,7 @@ struct LegacyGlassTabBar: View {
                     }
                 }
                 .frame(width: w, height: h, alignment: .leading)
-                .pvTabLens(
-                    center: lensCenter,
-                    halfSize: lensHalf,
-                    cornerRadius: min(lensHalf.width, lensHalf.height)
-                )
+                .zIndex(1)
             }
             .frame(width: w, height: h)
             .contentShape(Capsule())
@@ -700,10 +647,9 @@ struct NativeOrbView: View {
  *
  * 保留原有内容与顺序：PassVault 标题、全部、分类（登录/银行卡/安全笔记/自定义…）、
  * ＋ 新建分类、底部 邮箱管理 / 设置 / 锁定。
- *   - 遮罩：只做轻微压暗（不再整屏重度模糊），主页面保持可见，玻璃后面才有内容可透
- *   - 面板（iOS 26）：GlassEffectContainer + .glassEffect(.clear.interactive(), in: RoundedRectangle(28))
- *     再叠和网页版同款的低不透明度白色渐变 + 高光描边 + 投影，透亮不发白
- *     旧系统 .ultraThinMaterial + 同款白色渐变 / 高光描边 / 投影
+ *   - 遮罩：压暗主页面（浅色 0.24 / 深色 0.42），底栏 / 顶栏 / 悬浮球在抽屉打开期间全部隐藏
+ *   - 面板：.regularMaterial 磨砂（背景模糊）+ 0.90 不透明白底（深色 0.90 深灰）
+ *     + 柔和渐变 + 高光描边 + 投影；底层列表文字不会透进抽屉造成叠字
  *   - 选中分类：凸起的白色玻璃气泡（白色渐变 + 内高光描边 + 投影，不再玻璃叠玻璃），
  *     弹簧滑动，可按住拖动切换并轻微拉伸
  *   - 手势：左边缘右滑打开 / 面板右拖关闭，进度 0…1 驱动位移、遮罩变暗、
@@ -781,9 +727,9 @@ struct NativeSidebarView: View {
 
     var body: some View {
         ZStack(alignment: .topLeading) {
-            // 遮罩：只做轻微压暗，保留主页面可见，让面板玻璃透出后面的内容（不再整屏糊成一片灰）
+            // 遮罩：压暗主页面，让抽屉面板（0.90 不透明磨砂白底）成为视觉焦点
             Rectangle()
-                .fill(Color.black.opacity((isDark ? 0.34 : 0.16) * clampedProgress))
+                .fill(Color.black.opacity((isDark ? 0.42 : 0.24) * clampedProgress))
                 .ignoresSafeArea()
                 .contentShape(Rectangle())
                 .onTapGesture { onScrimTap() }
@@ -871,12 +817,17 @@ struct NativeSidebarView: View {
 
     private var isDark: Bool { colorScheme == .dark }
 
-    /// 面板上的低不透明度白色渐变（和网页版侧栏同款：顶部亮、中间透、底部略回升）
+    /// 面板底：0.90 不透明磨砂白（深色为 0.90 不透明深灰）——底层列表文字不会透上来造成叠字
+    private var panelBase: Color {
+        isDark ? Color(red: 0.10, green: 0.10, blue: 0.12).opacity(0.90) : Color.white.opacity(0.90)
+    }
+
+    /// 面板上的柔和白色渐变（顶部略亮、中间平、底部略回升，只做质感不降低不透明度）
     private var panelSheen: LinearGradient {
         LinearGradient(
             colors: isDark
-                ? [Color.white.opacity(0.13), Color.white.opacity(0.05), Color.white.opacity(0.09)]
-                : [Color.white.opacity(0.30), Color.white.opacity(0.12), Color.white.opacity(0.20)],
+                ? [Color.white.opacity(0.10), Color.white.opacity(0.02), Color.white.opacity(0.06)]
+                : [Color.white.opacity(0.22), Color.white.opacity(0.03), Color.white.opacity(0.10)],
             startPoint: .top,
             endPoint: .bottom
         )
@@ -893,25 +844,15 @@ struct NativeSidebarView: View {
         )
     }
 
-    @ViewBuilder
+    /// 面板背景：系统磨砂材质（背景模糊）+ 0.90 不透明底 + 柔和渐变 + 高光描边。
+    /// 不再用 .glassEffect(.clear)（太透，底层「zzjzj / 呃哥哥」会透上来叠字），也不再整屏重度模糊。
     private var panelGlass: some View {
         let shape = RoundedRectangle(cornerRadius: 28, style: .continuous)
-        if #available(iOS 26.0, *) {
-            // 官方 .clear 玻璃做底（透出并折射后面被压暗的页面），再叠低不透明度白色渐变 + 高光描边；
-            // 不用 .regular：大面积铺开会发白像一块实心灰板
-            GlassEffectContainer(spacing: 10) {
-                shape
-                    .fill(Color.clear)
-                    .glassEffect(.clear.interactive(), in: shape)
-            }
+        return shape
+            .fill(.regularMaterial)
+            .overlay(shape.fill(panelBase))
             .overlay(shape.fill(panelSheen))
             .overlay(shape.strokeBorder(panelRim, lineWidth: 1))
-        } else {
-            shape
-                .fill(.ultraThinMaterial)
-                .overlay(shape.fill(panelSheen))
-                .overlay(shape.strokeBorder(panelRim, lineWidth: 1))
-        }
     }
 
     // MARK: 分类列表 + 选中玻璃胶囊
@@ -1222,9 +1163,9 @@ class MainViewController: CAPBridgeViewController, UIGestureRecognizerDelegate {
         if abs(sb.topInset - view.safeAreaInsets.top) > 0.5 { sb.topInset = view.safeAreaInsets.top }
         if abs(sb.bottomInset - view.safeAreaInsets.bottom) > 0.5 { sb.bottomInset = view.safeAreaInsets.bottom }
         if w > 0 && abs(sb.panelWidth - w) > 0.5 { sb.panelWidth = w }
-        // 底栏离 Home 指示条黑线保持约 8pt：有安全区时贴到安全区下沿再上提 13pt，无安全区时留 8pt
+        // 底栏底边：安全区下沿再往下 9pt（距屏幕底部 safeAreaInsets.bottom + 9）
         if let bc = tabBottomConstraint {
-            let c = -(max(view.safeAreaInsets.bottom - 13, 8))
+            let c = -(view.safeAreaInsets.bottom + 9)
             if abs(bc.constant - c) > 0.5 { bc.constant = c }
         }
         guard !orbPlaced, let x = orbCenterX, let y = orbCenterY, view.bounds.width > 0 else { return }
@@ -1246,21 +1187,22 @@ class MainViewController: CAPBridgeViewController, UIGestureRecognizerDelegate {
             return
         }
 
-        // 对齐 App Store 官方比例：高 54pt、左右 20pt、底边离 Home 指示条黑线约 8pt
-        // （黑线在屏幕底部约 13pt 处，所以底边 = 屏幕底部 - (安全区 - 13)；无安全区机型留 8pt）
+        // 底栏几何（v2.1.12 恢复）：
+        //   高 66pt（64–68）、左右各 22pt（宽 ≈ 屏幕 88–90%）、底边 = 安全区下沿再往下 9pt
+        //   （即距屏幕底部 safeAreaInsets.bottom + 9pt）
         let tab = UIHostingController(rootView: tabRoot)
         tab.view.backgroundColor = .clear
         tab.view.isOpaque = false
         tab.view.translatesAutoresizingMaskIntoConstraints = false
         addChild(tab)
         view.addSubview(tab.view)
-        let bottomC = tab.view.bottomAnchor.constraint(equalTo: view.bottomAnchor, constant: -21)
+        let bottomC = tab.view.bottomAnchor.constraint(equalTo: view.bottomAnchor, constant: -43)
         tabBottomConstraint = bottomC
         NSLayoutConstraint.activate([
-            tab.view.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 20),
-            tab.view.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -20),
+            tab.view.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 22),
+            tab.view.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -22),
             bottomC,
-            tab.view.heightAnchor.constraint(equalToConstant: 54)
+            tab.view.heightAnchor.constraint(equalToConstant: 66)
         ])
         tab.didMove(toParent: self)
         tab.view.isHidden = true
