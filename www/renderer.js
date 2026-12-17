@@ -4,7 +4,7 @@ const api = window.passvault;
 /** 翻译助手（i18n.js 负责具体语言） */
 const t = (text, vars) => (window.I18N ? window.I18N.t(text, vars) : String(text));
 
-const APP_VERSION = '2.1.7';
+const APP_VERSION = '2.1.8';
 
 /* ============================== 状态 ============================== */
 
@@ -273,7 +273,9 @@ function applyLanguage(lang, persist) {
 /* ============================== 版本更新内容弹窗 ============================== */
 
 const RELEASE_NOTES = {
-  '2.1.7': [
+  '2.1.8': [
+    ['顶部搜索栏、菜单和加号改成系统原生玻璃控件', '在 iPhone 上，顶部搜索框、左上角菜单圆球和右侧加号圆球不再由网页绘制，而是用手机系统的原生控件重做，系统版本够新时直接用苹果官方的透明液态玻璃材质，和底部导航栏是同一套效果。功能没变：点菜单打开分类，输入关键词照样筛选列表，点加号还是新建记录；加号球依然可以按住拖动，松手会弹到屏幕边缘。'],
+    ['左侧分类抽屉换成液态玻璃，并支持手指拖动', '从屏幕最左边向右滑就能拉出分类抽屉，面板会跟着手指走；打开后按住面板往右拖可以关掉，拖到边界会有回弹阻尼，松手按拖动距离和速度自动决定打开还是关闭。抽屉打开时主页面会轻轻缩小并变暗变模糊，抽屉本身保持清晰通透的玻璃质感；选中的分类变成一颗凸起的玻璃小胶囊，点一下或按住上下滑过分类都能切换，点铅笔改名字、点 × 删除、点「＋ 新建分类」都照常可用；打开抽屉时底部导航栏会自动让开，关掉后恢复。'],
     ['底部导航栏更贴底，页面不再被截断', '底部导航栏往下挪了一点，正好停在屏幕底部横条上方，高度也收窄了，看起来更紧凑；原来的白色列表卡片现在一直铺到屏幕最底下，导航栏像一块玻璃浮在内容上面，后面能隐约看到列表，不再悬在一片空白灰底上。滑到最底部时，最后一条记录会完整露在导航栏上方，不会被挡住，平时也不会多出一大片空白。'],
     ['切换页面更顺滑，不再左右翻页', '点击底部「列表 / 邮箱 / 设置」或者在导航栏上左右滑动时，页面改成快速淡入淡出、轻微放大浮现，不再有左右滑动翻页、翻书或水波纹的效果，用起来像在 App Store 里点底部标签一样干脆。每个页面都会记住你看到哪儿、停在哪一层，切回来还在原来的位置，不会重新加载或闪白。'],
     ['按钮和搜索框换成了透明玻璃质感', '没有新增任何按钮或栏，只是把原来就有的搜索框、左上角菜单圆球、右侧加号圆球和底部导航栏换成了透明的玻璃质感，看起来更通透。搜索框还是原来的“搜索标题、账号、网址”，底部还是原来的「列表 / 邮箱 / 设置」三个入口，位置和功能都没变；之前多出来的示例工具栏和重复导航栏已经去掉了。'],
@@ -298,7 +300,7 @@ const RELEASE_NOTES = {
 
 // 本次更新与之前两次更新合并为同一组展示
 const RELEASE_GROUPS = [
-  { v: '2.1.7', label: '本次更新' }
+  { v: '2.1.8', label: '本次更新' }
 ];
 
 let whatsNewOpen = false;
@@ -1172,6 +1174,7 @@ function updateNavActive() {
   document.querySelectorAll('.nav-item[data-filter]').forEach((node) => {
     if (node.dataset.filter === state.filter) node.classList.add('active');
   });
+  syncNativeSidebar();
 }
 
 function renderCategories() {
@@ -1268,6 +1271,7 @@ function renderCategories() {
   });
 
   updateNavActive();
+  syncNativeSidebar();
 }
 
 function startEditCategory(id) {
@@ -1410,6 +1414,7 @@ function renderCounts() {
     const key = node.dataset.count;
     node.textContent = counts[key] ?? 0;
   });
+  syncNativeSidebar();
 }
 
 /** 邮箱列表是否需要重绘（切 Tab 返回时不重建 DOM，保留滚动位置与编辑页状态） */
@@ -1479,10 +1484,14 @@ function syncMobileView() {
 function openSidebar() {
   const appView = $('app-view');
   if (appView) appView.classList.add('sidebar-open');
+  syncNativeTabBar();
+  syncNativeSidebar();
 }
 function closeSidebar() {
   const appView = $('app-view');
   if (appView) appView.classList.remove('sidebar-open');
+  syncNativeTabBar();
+  syncNativeSidebar();
 }
 
 /* 移动端：底部液态玻璃导航栏（列表 / 邮箱 / 设置） */
@@ -1523,7 +1532,10 @@ function pulseListEnter() {
  * 保留 App 原有的三个 Tab：列表 list / 邮箱 mail / 设置 settings
  * 原生底栏点击或拖动松手后通过 tabSelected 事件通知网页切换对应页面 */
 let nativeTabBarActive = false;
+let nativeChromeActive = false;
 let lastNativeTabPayload = '';
+let lastNativeChromePayload = '';
+let lastNativeSidebarPayload = '';
 
 function nativeTabBarPlugin() {
   try {
@@ -1536,14 +1548,21 @@ function nativeTabBarPlugin() {
 async function initNativeTabBar() {
   const p = nativeTabBarPlugin();
   if (!p || nativeTabBarActive) return;
+  let info = null;
   try {
-    const info = p.getInfo ? await p.getInfo() : null;
+    info = p.getInfo ? await p.getInfo() : null;
     if (info && info.native === false) return; // 旧系统 / 未安装原生底栏：保留网页底栏
   } catch { /* 没有 getInfo 时按可用处理 */ }
   nativeTabBarActive = true;
   document.documentElement.classList.add('native-tabbar');
+  // iOS 原生顶部控件（≡ / 搜索栏 / +）与原生侧边栏抽屉启用
+  if (info && info.chrome) {
+    nativeChromeActive = true;
+    document.documentElement.classList.add('native-chrome', 'native-sidebar');
+  }
   try {
     if (p.addListener) {
+      if (nativeChromeActive) p.addListener('chromeAction', (ev) => handleNativeChromeAction(ev));
       p.addListener('tabSelected', (ev) => {
         const tab = ev && ev.tab;
         if (tab === 'list' || tab === 'home') {
@@ -1570,14 +1589,17 @@ async function initNativeTabBar() {
 /** 把当前底栏可见性 / 选中项 / 文案同步给原生 SwiftUI 底栏 */
 function syncNativeTabBar() {
   if (!nativeTabBarActive) return;
+  syncNativeChrome();
+  syncNativeSidebar();
   const p = nativeTabBarPlugin();
   if (!p || !p.update) return;
   const lockHidden = $('lock-view') ? !$('lock-view').classList.contains('hidden') : false;
   const appVisible = $('app-view') && !$('app-view').classList.contains('hidden');
   const detailOpen = $('app-view') && $('app-view').classList.contains('detail-open');
   const activateVisible = $('activate-view') && !$('activate-view').classList.contains('hidden');
-  // 「发现新内容」更新弹窗显示时隐藏底部悬浮导航栏，关闭后恢复
-  const visible = !!appVisible && !lockHidden && !detailOpen && !activateVisible && !whatsNewOpen;
+  const sidebarOpen = $('app-view') && $('app-view').classList.contains('sidebar-open');
+  // 「发现新内容」更新弹窗显示、或侧边栏抽屉打开时隐藏底部悬浮导航栏，关闭后恢复
+  const visible = !!appVisible && !lockHidden && !detailOpen && !activateVisible && !whatsNewOpen && !sidebarOpen;
   const settingsOpen = $('settings-drawer') && $('settings-drawer').classList.contains('open');
   const mailOpen = $('mail-drawer') && $('mail-drawer').classList.contains('open');
   let active = 'list';
@@ -1591,6 +1613,170 @@ function syncNativeTabBar() {
     const r = p.update({ visible, active, labels });
     if (r && typeof r.catch === 'function') r.catch(() => {});
   } catch { /* 忽略 */ }
+}
+
+/** 同步顶部原生控件（≡ / 搜索栏 / +）的可见性与搜索词 */
+function syncNativeChrome() {
+  if (!nativeChromeActive) return;
+  const p = nativeTabBarPlugin();
+  if (!p || !p.updateChrome) return;
+  const lockHidden = $('lock-view') ? !$('lock-view').classList.contains('hidden') : false;
+  const appVisible = $('app-view') && !$('app-view').classList.contains('hidden');
+  const detailOpen = $('app-view') && $('app-view').classList.contains('detail-open');
+  const activateVisible = $('activate-view') && !$('activate-view').classList.contains('hidden');
+  const sidebarOpen = $('app-view') && $('app-view').classList.contains('sidebar-open');
+  const settingsOpen = $('settings-drawer') && $('settings-drawer').classList.contains('open');
+  const mailOpen = $('mail-drawer') && $('mail-drawer').classList.contains('open');
+  const visible = !!appVisible && !lockHidden && !detailOpen && !activateVisible && !whatsNewOpen && !sidebarOpen && !settingsOpen && !mailOpen;
+  const query = ($('search') && $('search').value) || '';
+  const placeholder = ($('search') && $('search').getAttribute('placeholder')) || '搜索标题、账号、网址';
+  const payload = JSON.stringify({ visible, query, placeholder });
+  if (payload === lastNativeChromePayload) return;
+  lastNativeChromePayload = payload;
+  try {
+    const r = p.updateChrome({ visible, query, placeholder });
+    if (r && typeof r.catch === 'function') r.catch(() => {});
+  } catch { /* 忽略 */ }
+}
+
+/** 把分类数据同步给原生液态玻璃侧边栏抽屉 */
+function syncNativeSidebar() {
+  if (!nativeChromeActive) return;
+  const p = nativeTabBarPlugin();
+  if (!p || !p.updateSidebar) return;
+  const counts = { all: state.entries.length };
+  state.categories.forEach((c) => { counts[c.id] = 0; });
+  state.entries.forEach((e) => { if (counts[e.category] !== undefined) counts[e.category]++; });
+  const items = [{ id: 'all', name: t('全部'), count: counts.all, editable: false, deletable: false }]
+    .concat(state.categories.map((c) => ({
+      id: c.id,
+      name: t(c.name),
+      count: counts[c.id] || 0,
+      editable: true,
+      deletable: true,
+    })));
+  const payload = JSON.stringify({
+    filter: state.filter || 'all',
+    items,
+    labels: {
+      add: t('＋ 新建分类'),
+      mail: t('邮箱管理'),
+      settings: t('设置'),
+      lock: t('锁定'),
+      placeholder: t('分类名，回车确认'),
+    },
+  });
+  if (payload === lastNativeSidebarPayload) return;
+  lastNativeSidebarPayload = payload;
+  try {
+    const r = p.updateSidebar({ payload });
+    if (r && typeof r.catch === 'function') r.catch(() => {});
+  } catch { /* 忽略 */ }
+}
+
+/** 原生控件（≡ / 搜索栏 / + / 侧边栏抽屉）发回的动作：仍复用网页里原有功能 */
+function handleNativeChromeAction(ev) {
+  const action = ev && ev.action;
+  if (!action) return;
+  if (action === 'menu') {
+    openSidebar();
+    return;
+  }
+  if (action === 'new') {
+    if ($('app-view').classList.contains('hidden')) return;
+    if (state.view === 'edit') return;
+    openEditor(null);
+    return;
+  }
+  if (action === 'search') {
+    const q = typeof ev.query === 'string' ? ev.query : '';
+    const input = $('search');
+    if (input && input.value !== q) input.value = q;
+    state.query = q;
+    renderList();
+    syncNativeChrome();
+    return;
+  }
+  if (action === 'sidebarState') {
+    const open = !!ev.open;
+    const av = $('app-view');
+    if (av) av.classList.toggle('sidebar-open', open);
+    syncNativeTabBar();
+    return;
+  }
+  if (action === 'sidebarSelect') {
+    const id = ev.id || 'all';
+    if (!$('app-view').classList.contains('hidden')) {
+      state.filter = id;
+      updateNavActive();
+      renderList();
+      closeSettings();
+      closeSidebar();
+    }
+    return;
+  }
+  if (action === 'sidebarAdd') {
+    addCategoryFromNative(ev.name);
+    return;
+  }
+  if (action === 'sidebarRename') {
+    renameCategoryFromNative(ev.id, ev.name);
+    return;
+  }
+  if (action === 'sidebarRemove') {
+    const cat = state.categories.find((c) => c.id === ev.id);
+    if (cat) handleRemoveCategory(cat);
+    return;
+  }
+  if (action === 'sidebarMail') {
+    closeSidebar();
+    openMailDrawer();
+    return;
+  }
+  if (action === 'sidebarSettings') {
+    closeSidebar();
+    openSettings();
+    return;
+  }
+  if (action === 'sidebarLock') {
+    closeSidebar();
+    call(api.lock).catch(() => {});
+  }
+}
+
+async function addCategoryFromNative(rawName) {
+  const name = String(rawName || '').trim().slice(0, 12);
+  if (!name) return;
+  try {
+    const cat = await call(api.addCategory, name);
+    if (!state.categories.some((c) => c.id === cat.id)) state.categories.push(cat);
+    renderCategories();
+    renderCategoryOptions();
+    renderCounts();
+    toast(t('已添加分类「{name}」', { name: t(cat.name) }));
+  } catch (err) {
+    toast(err.message);
+  }
+}
+
+async function renameCategoryFromNative(id, rawName) {
+  const cat = state.categories.find((c) => c.id === id);
+  const name = String(rawName || '').trim().slice(0, 12);
+  if (!cat || !name || name === cat.name) return;
+  try {
+    const saved = await call(api.renameCategory, id, name);
+    cat.name = saved.name;
+    renderCategories();
+    renderCategoryOptions();
+    renderList();
+    if (state.view === 'detail' && state.selectedId) {
+      const entry = state.entries.find((e) => e.id === state.selectedId);
+      if (entry) renderDetail(entry);
+    }
+    toast(t('分类已改名为「{name}」', { name: t(saved.name) }));
+  } catch (err) {
+    toast(err.message);
+  }
 }
 
 function showEmptyState() {

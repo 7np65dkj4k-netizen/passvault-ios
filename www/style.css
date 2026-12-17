@@ -2999,14 +2999,14 @@ html.lg-webkit .lock-brand::before { animation: none; opacity: 0.8; }
   .tabbar {
     display: block;
     position: fixed;
-    left: 14px;
-    right: 14px;
-    /* 紧贴 Home 指示条上方：只保留系统底部安全区 + 8pt 间距 */
-    bottom: calc(8px + env(safe-area-inset-bottom));
-    height: 58px;
+    left: 20px;
+    right: 20px;
+    /* 对齐 App Store 官方比例：底边离 Home 指示条黑线约 8pt（黑线在底部约 13px 处） */
+    bottom: max(8px, calc(env(safe-area-inset-bottom) - 13px));
+    height: 54px;
     /* 高于设置/邮箱抽屉（160），切到邮箱、设置时状态栏依然悬浮在底部可见 */
     z-index: 180;
-    border-radius: 29px;
+    border-radius: 27px;
     touch-action: none; /* 手指在状态栏上左右拖动时，不让页面滚动抢走手势 */
     transition: transform 0.34s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.26s ease;
   }
@@ -3093,7 +3093,7 @@ html.lg-webkit .lock-brand::before { animation: none; opacity: 0.8; }
      - scale 独立出来做果冻形变（.jelly 动画：拉长→压扁→回弹），同时有一道高光扫过 */
   .tab-pill {
     position: absolute;
-    /* 与原生 48pt 胶囊同步：58 高底栏内上下各留 5px */
+    /* 与原生 44pt 胶囊同步：54 高底栏内上下各留 5px */
     top: 5px;
     bottom: 5px;
     left: 5px;
@@ -4755,6 +4755,18 @@ html[data-theme="dark"] .activate-view .lock-brand .logo { filter: invert(0.92) 
    隐藏网页底栏，由 SwiftUI 原生底栏接管；列表卡片自然延伸到底部，底栏悬浮其上 */
 html.native-tabbar .tabbar { display: none !important; }
 html.native-tabbar .toast-stack { bottom: calc(80px + env(safe-area-inset-bottom)); }
+
+/* ============ iOS 原生顶部控件（≡ / 搜索栏 / +）启用时 ============
+   隐藏网页里的对应控件（保留原占位高度，避免列表跳动），由 SwiftUI 原生玻璃控件接管 */
+html.native-chrome .list-head #btn-menu,
+html.native-chrome .list-head .search-wrap,
+html.native-chrome #glass-orb {
+  visibility: hidden !important;
+  pointer-events: none !important;
+}
+/* 原生液态玻璃侧边栏抽屉启用时，隐藏网页侧边栏与遮罩 */
+html.native-sidebar .sidebar,
+html.native-sidebar .sidebar-scrim { display: none !important; }
 
 /* ============ 「发现新内容」更新弹窗打开时隐藏底部悬浮导航栏 ============
    只做隐藏/恢复联动：弹窗关闭后自动恢复，不影响其他控件 */
