@@ -38,8 +38,8 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
  *   4 个 Tab：首页 house.fill / 广播 dot.radiowaves.left.and.right /
  *             资料库 music.note.list / 搜索 magnifyingglass
  *   外层悬浮全宽大胶囊：高 68pt、左右 16pt、底部安全区上方 8pt
- *   选中项：独立凸起蓝色液态玻璃胶囊球（宽 1/4、高 56pt）
- *   GlassEffectContainer + .glassEffect(.regular.tint(.blue).interactive(), in: .capsule)
+ *   选中项：独立凸起透明无色液态玻璃胶囊球（宽 1/4、高 56pt）
+ *   GlassEffectContainer + .glassEffect(.regular.interactive(), in: .capsule)
  *   + glassEffectID + matchedGeometryEffect
  *   + Spring(duration: 0.38, bounce: 0.28) + sensoryFeedback(.selection)
  *
@@ -144,7 +144,7 @@ struct LiquidGlassTabBar_iOS26: View {
                                     Capsule(style: .continuous)
                                         .fill(Color.clear)
                                         .glassEffect(
-                                            .regular.tint(.blue).interactive(),
+                                            .regular.interactive(),
                                             in: .capsule
                                         )
                                         .glassEffectID("selected-pill", in: glassNS)
@@ -173,7 +173,7 @@ struct LiquidGlassTabBar_iOS26: View {
                                     .font(.system(size: 10.5, weight: model.active == tab.id ? .bold : .semibold))
                                     .lineLimit(1)
                             }
-                            .foregroundStyle(model.active == tab.id ? Color.white : Color.primary.opacity(0.66))
+                            .foregroundStyle(model.active == tab.id ? Color.primary : Color.primary.opacity(0.58))
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
                             .contentShape(Rectangle())
                         }
@@ -218,7 +218,11 @@ struct LegacyGlassTabBar: View {
                         ZStack {
                             if model.active == tab.id {
                                 Capsule(style: .continuous)
-                                    .fill(Color.blue.opacity(0.82))
+                                    .fill(.ultraThinMaterial)
+                                    .overlay(
+                                        Capsule(style: .continuous)
+                                            .strokeBorder(Color.white.opacity(0.6), lineWidth: 1)
+                                    )
                                     .matchedGeometryEffect(id: "legacy-pill", in: ns)
                                     .shadow(color: Color.black.opacity(0.14), radius: 6, x: 0, y: 3)
                             }
@@ -244,7 +248,7 @@ struct LegacyGlassTabBar: View {
                                     .font(.system(size: 10.5, weight: model.active == tab.id ? .bold : .semibold))
                                     .lineLimit(1)
                             }
-                            .foregroundStyle(model.active == tab.id ? Color.white : Color.primary.opacity(0.66))
+                            .foregroundStyle(model.active == tab.id ? Color.primary : Color.primary.opacity(0.58))
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
                             .contentShape(Rectangle())
                         }

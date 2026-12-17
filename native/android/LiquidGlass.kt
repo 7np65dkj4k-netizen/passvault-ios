@@ -187,7 +187,7 @@ half4 main(float2 coord) {
     float luma = dot(col.rgb, float3(0.299, 0.587, 0.114));
     col.rgb = mix(float3(luma, luma, luma), col.rgb, 1.35);
 
-    // 玻璃底色 + tint（选中胶囊球蓝色 tint）
+    // 玻璃底色 + tint（默认无色透明）
     col.rgb = mix(col.rgb, tintColor, tintAmount * 0.55);
     col.rgb += tintColor * tintAmount * 0.15;
 
@@ -422,7 +422,7 @@ private fun LiquidGlassNavBar(activity: Activity, overlayView: View) {
                 modifier = Modifier.matchParentSize()
             )
 
-            // 2) 选中指示器「玻璃滴」：独立胶囊，蓝色 tint，跟手拉伸 / 压缩
+            // 2) 选中指示器「玻璃滴」：独立胶囊，透明无色玻璃（Fresnel 高光 + 折射），跟手拉伸 / 压缩
             val slotW = if (barWidthPx > 0f) barWidthPx / tabs.size else 0f
             val indicatorWidth = with(density) { (slotW * 0.86f).toDp() }
             val indicatorLeft = with(density) { (slot.value * slotW + slotW * 0.07f).toDp() }
@@ -443,8 +443,8 @@ private fun LiquidGlassNavBar(activity: Activity, overlayView: View) {
                     backdrop = backdrop,
                     backdropSize = backdropSize,
                     cornerRadius = 28.dp,
-                    tint = Color(0xFF0A84FF),
-                    tintAmount = if (dragging) 0.9f else 0.7f,
+                    tint = Color.White,
+                    tintAmount = 0f,
                     modifier = Modifier.matchParentSize()
                 )
             }
@@ -460,10 +460,11 @@ private fun LiquidGlassNavBar(activity: Activity, overlayView: View) {
                         contentAlignment = Alignment.Center
                     ) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            val fg = if (selected) Color(0xFF111827) else Color(0xFF111827).copy(alpha = 0.58f)
                             Icon(
                                 imageVector = icons[index],
                                 contentDescription = labels.getOrElse(index) { id },
-                                tint = if (selected) Color.White else Color(0xFF1F2937).copy(alpha = 0.68f),
+                                tint = fg,
                                 modifier = Modifier
                                     .size(21.dp)
                                     .graphicsLayer {
@@ -475,7 +476,7 @@ private fun LiquidGlassNavBar(activity: Activity, overlayView: View) {
                                 text = labels.getOrElse(index) { id },
                                 fontSize = 10.sp,
                                 fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
-                                color = if (selected) Color.White else Color(0xFF1F2937).copy(alpha = 0.68f)
+                                color = fg
                             )
                         }
                     }
