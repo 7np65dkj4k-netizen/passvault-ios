@@ -4,7 +4,7 @@ const api = window.passvault;
 /** 翻译助手（i18n.js 负责具体语言） */
 const t = (text, vars) => (window.I18N ? window.I18N.t(text, vars) : String(text));
 
-const APP_VERSION = '2.1.4';
+const APP_VERSION = '2.1.7';
 
 /* ============================== 状态 ============================== */
 
@@ -273,30 +273,32 @@ function applyLanguage(lang, persist) {
 /* ============================== 版本更新内容弹窗 ============================== */
 
 const RELEASE_NOTES = {
-  '2.1.4': [
-    ['iOS 26 原生液态玻璃底栏', 'iPhone 上改用 iOS 26 官方 SwiftUI 液态玻璃 API 重做悬浮底栏：Apple Music 同款四 Tab（首页 / 广播 / 资料库 / 搜索）、高 68pt 全宽悬浮胶囊、选中项是 1/4 宽的透明无色玻璃胶囊球；搜索页配 Safari 同款三胶囊液态玻璃工具栏；旧系统自动回退毛玻璃。'],
-    ['原生底栏与页面联动', '原生底栏切换列表 / 邮箱 / 设置会同步页面状态，进入详情、编辑或锁屏时自动隐藏。'],
-    ['键盘弹出不再缩小登录界面', '修复弹出输入法时登录页 logo 收起、卡片上浮缩放的问题：现在键盘出现后登录界面保持原样，只把键盘浮在下方，输入密码时不再整页重排，打字更跟手。'],
-    ['解锁动画更顺滑', '解锁成功时整个登录页一起过渡到主界面：锁梁弹开、卡片轻放大淡出、键盘同步收起，进入列表更流畅。'],
-    ['指纹机型专属图标', '使用指纹解锁的手机，锁屏上的生物识别按钮会显示指纹图标，不再一律显示面容图标。'],
-    ['液态玻璃底栏升级', '手机底部导航栏重做：悬浮胶囊玻璃、独立浮起的选中胶囊球、边缘折射高光，切换更顺滑 Q 弹。'],
-    ['壁纸重启后自动恢复', '修复设置壁纸后退出重开壁纸失效的问题：壁纸文件单独保存，重新打开 App 会自动恢复上次的壁纸和模糊度。'],
-    ['更新弹窗保留历史内容', '更新弹窗会同时展示本次与上次的更新内容，并标注作者。'],
-    ['切换更顺滑', '列表、邮箱、设置之间切换时，新窗口只做一次干净的滑入，不再两个面板互相叠着滑，看着更自然。'],
-    ['新建记录自定义分类', '新建记录时分类选「自定义」，会直接出现输入框，可以当场给新分类起名字。'],
-    ['白天 / 黑夜模式', '设置 → 外观新增外观模式：浅色、深色或跟随系统，手机切到深色时 App 会自动变暗。'],
-    ['五种界面语言', '设置 → 语言支持简体中文、繁體中文、日本語、English、한국어，默认简体中文，切换立即生效。'],
-    ['更新内容弹窗', '每次升级到新版本，打开 App 都会弹出这次的更新内容，点「知道了」后不再重复显示。'],
-    ['加号玻璃球更通透', '悬浮的加号球降低了白度、加强了毛玻璃模糊，像一颗真正透光的玻璃珠。'],
+  '2.1.7': [
+    ['底部导航栏更贴底，页面不再被截断', '底部导航栏往下挪了一点，正好停在屏幕底部横条上方，高度也收窄了，看起来更紧凑；原来的白色列表卡片现在一直铺到屏幕最底下，导航栏像一块玻璃浮在内容上面，后面能隐约看到列表，不再悬在一片空白灰底上。滑到最底部时，最后一条记录会完整露在导航栏上方，不会被挡住，平时也不会多出一大片空白。'],
+    ['切换页面更顺滑，不再左右翻页', '点击底部「列表 / 邮箱 / 设置」或者在导航栏上左右滑动时，页面改成快速淡入淡出、轻微放大浮现，不再有左右滑动翻页、翻书或水波纹的效果，用起来像在 App Store 里点底部标签一样干脆。每个页面都会记住你看到哪儿、停在哪一层，切回来还在原来的位置，不会重新加载或闪白。'],
+    ['按钮和搜索框换成了透明玻璃质感', '没有新增任何按钮或栏，只是把原来就有的搜索框、左上角菜单圆球、右侧加号圆球和底部导航栏换成了透明的玻璃质感，看起来更通透。搜索框还是原来的“搜索标题、账号、网址”，底部还是原来的「列表 / 邮箱 / 设置」三个入口，位置和功能都没变；之前多出来的示例工具栏和重复导航栏已经去掉了。'],
+    ['页面和底部导航栏会互相配合', '点底部导航栏可以切换「列表 / 邮箱 / 设置」；打开某条记录、编辑内容或锁屏时，导航栏会自动隐藏，不挡操作；弹出更新说明时也会先藏起来，关掉后再出现。'],
+    ['弹出键盘时登录页不再被挤小', '以前一弹出输入法，登录页的图标会缩起来、输入框往上跳；现在键盘只是浮在下面，登录页保持原样，输入密码时更稳、更顺手。'],
+    ['解锁动画更自然', '解锁成功时，锁头弹开、登录框轻轻放大淡出，键盘也跟着收起，整个登录页一起平滑过渡到列表，不会突然跳一下。'],
+    ['指纹解锁的手机用指纹图标', '用指纹解锁的手机，锁屏上的解锁按钮会显示指纹图案，不再一律显示人脸图案。'],
+    ['底部导航栏更好看', '手机底部的导航栏重新做成了悬浮的玻璃胶囊，选中的那一项会像一颗小胶囊浮起来，切换时更顺滑、有点弹性。'],
+    ['换壁纸后重开 App 不会丢失', '以前设置完壁纸，退出再打开可能会变回默认；现在壁纸会单独保存，重新打开 App 会自动恢复上次的壁纸和模糊程度。'],
+    ['更新说明会保留历史内容', '每次升级弹出的更新说明，会同时显示这次和上次的更新内容，并标明作者。'],
+    ['页面切换更干净', '在列表、邮箱、设置之间切换时，新页面只出现一次，不再两个页面叠在一起滑动。'],
+    ['新建记录可以当场起分类名', '新建记录时分类选「自定义」，会直接出现输入框，可以马上给新分类起名字。'],
+    ['白天 / 黑夜模式', '在“设置 → 外观”里可以选择浅色、深色，或者跟随手机系统，手机切到深色时 App 会自动变暗。'],
+    ['支持五种界面语言', '在“设置 → 语言”里可以选简体中文、繁體中文、日本語、English、한국어，默认简体中文，切换后马上生效。'],
+    ['更新内容弹窗', '每次升级到新版本，打开 App 都会弹出这次的更新内容，点「知道了」后就不再重复显示。'],
+    ['加号玻璃球更通透', '悬浮的加号球降低了白度、加强了毛玻璃模糊，看起来像一颗真正透光的玻璃珠。'],
     ['自动面容 / 指纹解锁', '开启面容或指纹解锁后，打开 App 会自动弹出验证，也可以随时改用主密码输入。'],
-    ['登录界面更饱满', '登录页重新排布：顶部品牌区、底部安全特性标签，不再空荡荡。'],
-    ['视觉效果全部生效', '极光背景、卡片 3D 倾斜、密码显影、操作音效四个开关都做了调整，打开就能看到 / 听到变化。']
+    ['登录界面更饱满', '登录页重新排布：顶部是品牌区，底部是安全特性标签，看起来不再空荡荡。'],
+    ['视觉效果开关都生效', '“极光背景、卡片 3D 倾斜、密码显影、操作音效”这四个开关都调整好了，打开就能看到 / 听到变化。']
   ]
 };
 
 // 本次更新与之前两次更新合并为同一组展示
 const RELEASE_GROUPS = [
-  { v: '2.1.4', label: '本次更新' }
+  { v: '2.1.7', label: '本次更新' }
 ];
 
 let whatsNewOpen = false;
@@ -348,6 +350,9 @@ function renderWhatsNew() {
 function showWhatsNew() {
   if (!RELEASE_NOTES[APP_VERSION]) return;
   whatsNewOpen = true;
+  // 弹窗显示时隐藏底部悬浮导航栏（原生 + 网页降级），关闭后恢复
+  document.documentElement.classList.add('wn-open');
+  syncNativeTabBar();
   renderWhatsNew();
   show($('whats-new-modal'));
   const body = $('wn-list');
@@ -357,7 +362,9 @@ function showWhatsNew() {
 function closeWhatsNew(save) {
   if (!whatsNewOpen) return;
   whatsNewOpen = false;
+  document.documentElement.classList.remove('wn-open');
   hide($('whats-new-modal'));
+  syncNativeTabBar();
   if (save && seenVersion !== APP_VERSION) {
     seenVersion = APP_VERSION;
     call(api.updateSettings, { seenVersion: APP_VERSION }).catch(() => {});
@@ -910,6 +917,9 @@ function showLockView(reason) {
 
   hide($('app-view'));
   $('app-view').classList.remove('sidebar-open', 'detail-open');
+  // 锁屏后重置设置/邮箱 Tab 的二级页面，解锁回到各自首页
+  if (activeSection !== 'home') setSettingsSection('home');
+  if ($('mail-editor') && !$('mail-editor').classList.contains('hidden')) closeMailEditor();
   closeSettings();
   closeMailDrawer();
   setActiveTab('list');
@@ -1402,7 +1412,12 @@ function renderCounts() {
   });
 }
 
+/** 邮箱列表是否需要重绘（切 Tab 返回时不重建 DOM，保留滚动位置与编辑页状态） */
+let mailListDirty = true;
+let mailListRendered = false;
+
 function renderList() {
+  mailListDirty = true; // 记录变化后邮箱 Tab 里的自动邮箱条目也要同步
   const list = $('entry-list');
   list.textContent = '';
 
@@ -1488,15 +1503,26 @@ function setActiveTab(name) {
     void pill.offsetWidth;
     pill.classList.add('jelly');
   }
+  // 返回「列表」Tab 时给列表卡片一次轻微缩放浮现（与抽屉淡出交叉进行，不做横向滑动）
+  if (idx !== prev && name === 'list') pulseListEnter();
   syncNativeTabBar();
 }
 
-/* ---------- iOS 原生液态玻璃底栏（iOS 26 官方 SwiftUI Liquid Glass）联动 ----------
- * 原生底栏 4 个 Tab：首页 home / 广播 radio / 资料库 library / 搜索 search
- *   首页 → 列表；广播 → 邮箱抽屉；资料库 → 设置抽屉；搜索 → 列表 + Safari 风格搜索栏
- * 原生 Safari 工具栏输入的内容通过 searchQuery 事件同步到网页搜索框 */
+/** 列表页 Tab 切换进入动画：只缩放/淡入/去模糊，不移动整页、不闪白 */
+function pulseListEnter() {
+  const card = document.querySelector('.list-col');
+  if (!card) return;
+  card.classList.remove('tab-page-enter');
+  void card.offsetWidth;
+  card.classList.add('tab-page-enter');
+  clearTimeout(pulseListEnter._t);
+  pulseListEnter._t = setTimeout(() => card.classList.remove('tab-page-enter'), 340);
+}
+
+/* ---------- 原生液态玻璃底栏（iOS 26 SwiftUI Liquid Glass / 安卓 AGSL）联动 ----------
+ * 保留 App 原有的三个 Tab：列表 list / 邮箱 mail / 设置 settings
+ * 原生底栏点击或拖动松手后通过 tabSelected 事件通知网页切换对应页面 */
 let nativeTabBarActive = false;
-let nativeSearchTab = false;
 let lastNativeTabPayload = '';
 
 function nativeTabBarPlugin() {
@@ -1505,15 +1531,6 @@ function nativeTabBarPlugin() {
   } catch {
     return null;
   }
-}
-
-function applyNativeSearchQuery(query) {
-  const input = $('search');
-  if (!input) return;
-  const q = typeof query === 'string' ? query : '';
-  input.value = q;
-  state.query = q;
-  renderList();
 }
 
 async function initNativeTabBar() {
@@ -1529,33 +1546,21 @@ async function initNativeTabBar() {
     if (p.addListener) {
       p.addListener('tabSelected', (ev) => {
         const tab = ev && ev.tab;
-        if (tab === 'home' || tab === 'list') {
-          nativeSearchTab = false;
+        if (tab === 'list' || tab === 'home') {
           closeSettings();
           closeMailDrawer();
           closeSidebar();
           setActiveTab('list');
-        } else if (tab === 'radio' || tab === 'mail') {
-          nativeSearchTab = false;
+        } else if (tab === 'mail' || tab === 'radio') {
           closeSettings();
           closeSidebar();
           openMailDrawer();
-        } else if (tab === 'library' || tab === 'settings') {
-          nativeSearchTab = false;
+        } else if (tab === 'settings' || tab === 'library') {
           closeMailDrawer();
           closeSidebar();
           openSettings();
-        } else if (tab === 'search') {
-          closeSettings();
-          closeMailDrawer();
-          closeSidebar();
-          nativeSearchTab = true;
-          setActiveTab('list');
         }
         syncNativeTabBar();
-      });
-      p.addListener('searchQuery', (ev) => {
-        applyNativeSearchQuery(ev && ev.query);
       });
     }
   } catch { /* 忽略 */ }
@@ -1571,14 +1576,14 @@ function syncNativeTabBar() {
   const appVisible = $('app-view') && !$('app-view').classList.contains('hidden');
   const detailOpen = $('app-view') && $('app-view').classList.contains('detail-open');
   const activateVisible = $('activate-view') && !$('activate-view').classList.contains('hidden');
-  const visible = !!appVisible && !lockHidden && !detailOpen && !activateVisible;
+  // 「发现新内容」更新弹窗显示时隐藏底部悬浮导航栏，关闭后恢复
+  const visible = !!appVisible && !lockHidden && !detailOpen && !activateVisible && !whatsNewOpen;
   const settingsOpen = $('settings-drawer') && $('settings-drawer').classList.contains('open');
   const mailOpen = $('mail-drawer') && $('mail-drawer').classList.contains('open');
-  let active = 'home';
-  if (settingsOpen) active = 'library';
-  else if (mailOpen) active = 'radio';
-  else if (nativeSearchTab) active = 'search';
-  const labels = [t('首页'), t('广播'), t('资料库'), t('搜索')];
+  let active = 'list';
+  if (settingsOpen) active = 'settings';
+  else if (mailOpen) active = 'mail';
+  const labels = [t('列表'), t('邮箱'), t('设置')];
   const payload = JSON.stringify({ visible, active, labels });
   if (payload === lastNativeTabPayload) return;
   lastNativeTabPayload = payload;
@@ -1982,16 +1987,26 @@ const SETTINGS_FOOT = {
   backup: ['btn-export', 'btn-import']
 };
 
+/** 设置页滚动位置记忆：切换设置二级页 / 切换 Tab 后返回时恢复，不重建页面 */
+const settingsScrollMem = { home: 0, sections: {} };
+
 /** 切到指定设置页；name='home' 时回到分类首页。驱动两级导航。 */
 function setSettingsSection(name) {
-  activeSection = name;
   const home = $('settings-home');
   const page = $('settings-page');
+  const pageBody = $('settings-page-body');
   const foot = $('settings-foot');
+
+  // 记住当前页面的滚动位置
+  if (activeSection === 'home' && home) settingsScrollMem.home = home.scrollTop;
+  else if (activeSection && activeSection !== 'home' && pageBody) settingsScrollMem.sections[activeSection] = pageBody.scrollTop;
+
+  activeSection = name;
 
   if (name === 'home') {
     home.classList.remove('hidden');
     page.classList.add('hidden');
+    home.scrollTop = settingsScrollMem.home || 0;
   } else {
     const meta = SETTINGS_SECTIONS[name];
     if (meta) $('settings-page-title').textContent = t(meta.title);
@@ -2000,7 +2015,7 @@ function setSettingsSection(name) {
     document.querySelectorAll('#settings-page-body > .settings-page-content').forEach((content) => {
       content.classList.toggle('active', content.id === 'page-' + name);
     });
-    $('settings-page-body').scrollTop = 0;
+    pageBody.scrollTop = settingsScrollMem.sections[name] || 0;
   }
 
   // 固定底部操作栏：只显示当前页对应的按钮，无则整栏隐藏
@@ -2013,13 +2028,18 @@ function setSettingsSection(name) {
 
 /* 抽屉关闭后的收尾定时器：用同一个令牌管理，快速开合时不会互相打架 */
 let drawerCloseTimer = 0;
-const DRAWER_EXIT_MS = 320;
+const DRAWER_EXIT_MS = 200;
+
+/** 当前是否手机单栏布局（底部 Tab 切页走交叉淡入淡出 + 缩放浮现） */
+function isMobileTabLayout() {
+  return !!(window.matchMedia && window.matchMedia('(max-width: 640px)').matches);
+}
 
 function isDrawerOpen(el) {
   return !!(el && el.classList.contains('open'));
 }
 
-/** 把抽屉瞬间收起（不播放滑出动画）：用于「设置 ⇄ 邮箱」直接切换时让旧面板立刻让位 */
+/** 把抽屉瞬间收起（不播放动画）：仅在桌面端「设置 ⇄ 邮箱」直接切换时使用 */
 function hideDrawerInstant(drawer) {
   if (!drawer) return;
   drawer.classList.add('no-anim');
@@ -2031,28 +2051,38 @@ function hideDrawerInstant(drawer) {
 
 /**
  * 打开指定抽屉：
- *   - 如果另一个抽屉开着（从邮箱切到设置 / 从设置切到邮箱），旧面板瞬间收起，
- *     只让新面板做一次干净的滑入 —— 不会再出现两个全屏面板叠在一起同时滑的卡顿感
- *   - 同一时间只有一个抽屉在动，动画时长也缩短到 0.32s 且去掉过冲回弹
+ *   - 手机端（底部 Tab 切页）：旧页面快速淡出/轻微缩小/模糊退出，新页面从 0.97 放大到 1.0、
+ *     透明度 0→1、轻微去模糊进入；不做任何横向滑动，两个页面短暂交叉淡入淡出
+ *   - 桌面端：保持原有的单面板滑入行为（旧面板瞬间让位）
+ *   - 页面本身始终挂载，不重建 DOM、不闪白，保留各自滚动位置与导航栈
  */
 function showDrawer(drawer) {
   if (!drawer) return;
   clearTimeout(drawerCloseTimer);
+  const mobile = isMobileTabLayout();
   const other = drawer.id === 'settings-drawer' ? $('mail-drawer') : $('settings-drawer');
   if (isDrawerOpen(other)) {
     if (other.id === 'mail-drawer') {
-      hide($('mail-editor'));
-      mailEditingId = null;
+      if (!mobile) {
+        hide($('mail-editor'));
+        mailEditingId = null;
+      }
       $('btn-mail').classList.remove('active');
     } else {
       $('btn-settings').classList.remove('active');
     }
-    hideDrawerInstant(other);
+    if (mobile) {
+      // 旧页面保留在 DOM 中播放淡出过渡（CSS 负责 opacity/scale/blur），与新页面交叉淡入淡出
+      other.classList.remove('open');
+      other.setAttribute('aria-hidden', 'true');
+    } else {
+      hideDrawerInstant(other);
+    }
   }
   const scrim = $('drawer-scrim');
   show(scrim);
   drawer.classList.remove('no-anim');
-  void drawer.offsetWidth; // 先让浏览器算一次「屏外」的初始位置，再加 open 触发过渡
+  void drawer.offsetWidth; // 先让浏览器算一次初始（0.97 / 透明 / 模糊）状态，再加 open 触发过渡
   drawer.classList.add('open');
   drawer.setAttribute('aria-hidden', 'false');
   scrim.classList.add('open');
@@ -2070,7 +2100,9 @@ function finishDrawerClose() {
 }
 
 function openSettings() {
-  setSettingsSection('home'); // 每次打开回到设置首页（分类卡片列表）
+  // 手机端保留设置 Tab 的导航栈与滚动位置：切走再切回来仍停在原来的设置页
+  if (!isMobileTabLayout()) setSettingsSection('home');
+  else if (activeSection !== 'home') setSettingsSection(activeSection);
   syncSettingsControls();
   refreshFaceIdStatus();
   document.querySelectorAll('.nav-item').forEach((n) => n.classList.remove('active'));
@@ -2398,6 +2430,8 @@ async function handleMailDelete() {
 /* ---------- 邮箱列表 ---------- */
 
 function renderMailList() {
+  mailListDirty = false;
+  mailListRendered = true;
   const body = $('mail-body');
   body.textContent = '';
   const accounts = state.mailAccounts || [];
@@ -2535,9 +2569,15 @@ function renderMailList() {
 }
 
 function openMailDrawer() {
-  hide($('mail-editor'));
-  mailEditingId = null;
-  renderMailList();
+  const mobile = isMobileTabLayout();
+  if (!mobile) {
+    hide($('mail-editor'));
+    mailEditingId = null;
+    renderMailList();
+  } else if (!mailListRendered || mailListDirty) {
+    // 手机端只在数据变化时重绘；切 Tab 返回不重建页面，保留滚动位置与邮箱编辑页（导航栈）
+    renderMailList();
+  }
   document.querySelectorAll('.nav-item').forEach((n) => n.classList.remove('active'));
   $('btn-mail').classList.add('active');
   setActiveTab('mail');
@@ -2550,8 +2590,10 @@ function closeMailDrawer() {
 
   drawer.classList.remove('open');
   drawer.setAttribute('aria-hidden', 'true');
-  hide($('mail-editor'));
-  mailEditingId = null;
+  if (!isMobileTabLayout()) {
+    hide($('mail-editor'));
+    mailEditingId = null;
+  }
   $('btn-mail').classList.remove('active');
 
   if (!isDrawerOpen($('settings-drawer'))) $('drawer-scrim').classList.remove('open');

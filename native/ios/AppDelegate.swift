@@ -32,49 +32,40 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
 }
 
 /* ============================================================
- * PassVault 原生液态玻璃界面（iOS 26 官方 Liquid Glass）
+ * PassVault 原生液态玻璃底栏（iOS 26 官方 Liquid Glass）
  *
- * 一、Apple Music 同款悬浮液态玻璃 TabBar
- *   4 个 Tab：首页 house.fill / 广播 dot.radiowaves.left.and.right /
- *             资料库 music.note.list / 搜索 magnifyingglass
- *   外层悬浮全宽大胶囊：高 68pt、左右 16pt、底部安全区上方 8pt
- *   选中项：独立凸起透明无色液态玻璃胶囊球（宽 1/4、高 56pt）
- *   GlassEffectContainer + .glassEffect(.regular.interactive(), in: .capsule)
- *   + glassEffectID + matchedGeometryEffect
- *   + Spring(duration: 0.38, bounce: 0.28) + sensoryFeedback(.selection)
- *
- * 二、Safari 同款底部悬浮液态玻璃工具栏（三胶囊）
- *   左胶囊：chevron.left / chevron.right
- *   中胶囊：line.3.horizontal + 居中 github.com + xmark（可聚焦弹出键盘，玻璃材质保持）
- *   右圆形胶囊：square.on.square
- *   全部 .glassEffect(.regular.interactive(), in: .capsule / .circle)，间距 8pt
- *
- * 三、旧系统：iOS 15–25 用 .ultraThinMaterial 胶囊回退；iOS 13–14 用网页底栏
+ * 原地升级原有底部导航栏，保留原来的 3 个 Tab：
+ *   列表 list.bullet / 邮箱 envelope / 设置 gearshape
+ *   - 外层：Apple Music 风格悬浮全宽液态玻璃胶囊（高 58pt、左右 16pt、紧贴 Home 指示条上方 8pt）
+ *   - 选中项：独立凸起的透明无色液态玻璃胶囊球（宽 1/3、高 48pt）
+ *     GlassEffectContainer + .glassEffect(.regular.interactive(), in: .capsule)
+ *     + glassEffectID + matchedGeometryEffect
+ *   - 支持手指横向拖动：胶囊球跟手移动、拖动时轻微拉伸、松手 Spring 吸附最近 Tab
+ *   - Spring(duration: 0.38, bounce: 0.28) + sensoryFeedback(.selection)
+ *   - 旧系统 iOS 15–25 用 .ultraThinMaterial 胶囊回退；iOS 13–14 用网页底栏
  * ============================================================ */
 
 final class LiquidTabBarModel: ObservableObject {
     static let shared = LiquidTabBarModel()
 
     @Published var visible: Bool = false
-    @Published var active: String = "home"
-    @Published var labels: [String] = ["首页", "广播", "资料库", "搜索"]
+    @Published var active: String = "list"
+    @Published var labels: [String] = ["列表", "邮箱", "设置"]
 
     var enabled: Bool = false
     var onSelect: ((String) -> Void)?
     var onVisibilityChanged: ((Bool) -> Void)?
-    var onSearchQuery: ((String) -> Void)?
 
     struct TabItem: Identifiable {
         let id: String
         let icon: String
     }
 
-    // Apple Music 同款四个 Tab
+    // 保留 App 原有的三个 Tab：列表 / 邮箱 / 设置
     let tabs: [TabItem] = [
-        TabItem(id: "home", icon: "house.fill"),
-        TabItem(id: "radio", icon: "dot.radiowaves.left.and.right"),
-        TabItem(id: "library", icon: "music.note.list"),
-        TabItem(id: "search", icon: "magnifyingglass")
+        TabItem(id: "list", icon: "list.bullet"),
+        TabItem(id: "mail", icon: "envelope"),
+        TabItem(id: "settings", icon: "gearshape")
     ]
 
     func label(_ index: Int) -> String {
@@ -93,17 +84,14 @@ public class LiquidTabBarPlugin: CAPPlugin, CAPBridgedPlugin {
 
     @objc public func update(_ call: CAPPluginCall) {
         let visible = call.getBool("visible") ?? false
-        let active = call.getString("active") ?? "home"
+        let active = call.getString("active") ?? "list"
         let labels = call.getArray("labels", String.self) ?? []
         DispatchQueue.main.async {
             let model = LiquidTabBarModel.shared
-            if labels.count == 4 { model.labels = labels }
+            if labels.count == 3 { model.labels = labels }
             if model.active != active { model.active = active }
             model.onSelect = { [weak self] tab in
                 self?.notifyListeners("tabSelected", data: ["tab": tab])
-            }
-            model.onSearchQuery = { [weak self] query in
-                self?.notifyListeners("searchQuery", data: ["query": query])
             }
             if model.visible != visible {
                 model.visible = visible
@@ -122,7 +110,7 @@ public class LiquidTabBarPlugin: CAPPlugin, CAPBridgedPlugin {
 }
 
 /* ============================================================
- * 一、Apple Music 同款悬浮液态玻璃 TabBar
+ * iOS 26：官方液态玻璃悬浮胶囊底栏（可横向拖动）
  * ============================================================ */
 
 @available(iOS 26.0, *)
@@ -130,64 +118,107 @@ struct LiquidGlassTabBar_iOS26: View {
     @ObservedObject var model: LiquidTabBarModel
     @Namespace private var glassNS
     @Namespace private var pillNS
+    // 胶囊球当前所在的槽位（0...count-1），拖动时跟手、松手用弹簧吸附到最近槽位
+    @State private var pillSlot: CGFloat = 0
+    @State private var dragging = false
+    @State private var stretch: CGFloat = 0
+    @State private var lastTranslation: CGFloat = 0
+
+    private var snapSpring: Animation { .spring(duration: 0.38, bounce: 0.28) }
 
     var body: some View {
-        GlassEffectContainer(spacing: 8) {
-            ZStack {
-                // 选中项：独立凸起的蓝色液态玻璃胶囊球（宽 1/4、高 56pt）
-                HStack(spacing: 0) {
-                    ForEach(Array(model.tabs.enumerated()), id: \.element.id) { _, tab in
-                        Color.clear
-                            .frame(maxWidth: .infinity, maxHeight: .infinity)
-                            .overlay {
-                                if model.active == tab.id {
-                                    Capsule(style: .continuous)
-                                        .fill(Color.clear)
-                                        .glassEffect(
-                                            .regular.interactive(),
-                                            in: .capsule
-                                        )
-                                        .glassEffectID("selected-pill", in: glassNS)
-                                        .matchedGeometryEffect(id: "selected-pill", in: pillNS)
-                                }
-                            }
-                    }
-                }
-                .padding(6)
+        GeometryReader { geo in
+            let count = max(model.tabs.count, 1)
+            let slotW = geo.size.width / CGFloat(count)
+            let maxSlot = CGFloat(count - 1)
+            let activeIndex = model.tabs.firstIndex(where: { $0.id == model.active }) ?? 0
+            let clampedSlot = min(max(pillSlot, 0), maxSlot)
+            let pillX = clampedSlot * slotW
 
-                // 图标 + 文案
-                HStack(spacing: 0) {
-                    ForEach(Array(model.tabs.enumerated()), id: \.element.id) { index, tab in
-                        Button {
-                            guard model.active != tab.id else { return }
-                            withAnimation(.spring(duration: 0.38, bounce: 0.28)) {
-                                model.active = tab.id
+            GlassEffectContainer(spacing: 8) {
+                ZStack(alignment: .leading) {
+                    // 选中胶囊球：透明无色玻璃，跟手拖动时轻微横向拉伸 / 纵向压缩
+                    Capsule(style: .continuous)
+                        .fill(Color.clear)
+                        .frame(width: max(slotW - 10, 0), height: 48)
+                        .glassEffect(.regular.interactive(), in: .capsule)
+                        .glassEffectID("selected-pill", in: glassNS)
+                        .matchedGeometryEffect(id: "selected-pill", in: pillNS)
+                        .offset(x: pillX + 5)
+                        .scaleEffect(
+                            x: dragging ? 1 + stretch * 0.14 : 1,
+                            y: dragging ? 1 - stretch * 0.08 : 1
+                        )
+
+                    HStack(spacing: 0) {
+                        ForEach(Array(model.tabs.enumerated()), id: \.element.id) { index, tab in
+                            Button {
+                                guard model.active != tab.id else { return }
+                                withAnimation(snapSpring) {
+                                    pillSlot = CGFloat(index)
+                                    model.active = tab.id
+                                }
+                                model.onSelect?(tab.id)
+                            } label: {
+                                VStack(spacing: 2) {
+                                    Image(systemName: tab.icon)
+                                        .font(.system(size: 19, weight: model.active == tab.id ? .bold : .medium))
+                                        .symbolEffect(.bounce, value: model.active == tab.id)
+                                    Text(model.label(index))
+                                        .font(.system(size: 10, weight: model.active == tab.id ? .bold : .semibold))
+                                        .lineLimit(1)
+                                }
+                                .foregroundStyle(model.active == tab.id ? Color.primary : Color.primary.opacity(0.58))
+                                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                                .contentShape(Rectangle())
                             }
-                            model.onSelect?(tab.id)
-                        } label: {
-                            VStack(spacing: 2) {
-                                Image(systemName: tab.icon)
-                                    .font(.system(size: 20, weight: model.active == tab.id ? .bold : .medium))
-                                    .symbolEffect(.bounce, value: model.active == tab.id)
-                                Text(model.label(index))
-                                    .font(.system(size: 10.5, weight: model.active == tab.id ? .bold : .semibold))
-                                    .lineLimit(1)
-                            }
-                            .foregroundStyle(model.active == tab.id ? Color.primary : Color.primary.opacity(0.58))
-                            .frame(maxWidth: .infinity, maxHeight: .infinity)
-                            .contentShape(Rectangle())
+                            .buttonStyle(.plain)
+                            .accessibilityLabel(Text(model.label(index)))
                         }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel(Text(model.label(index)))
                     }
+                    .padding(5)
                 }
-                .padding(6)
+                .frame(width: geo.size.width, height: geo.size.height)
+                .glassEffect(.regular.interactive(), in: .capsule)
+                .contentShape(Capsule())
+                .simultaneousGesture(
+                    DragGesture(minimumDistance: 8)
+                        .onChanged { value in
+                            if !dragging {
+                                dragging = true
+                                lastTranslation = 0
+                                stretch = 0
+                                pillSlot = CGFloat(activeIndex)
+                            }
+                            let dx = value.translation.width - lastTranslation
+                            lastTranslation = value.translation.width
+                            let raw = CGFloat(activeIndex) + value.translation.width / max(slotW, 1)
+                            pillSlot = min(max(raw, 0), maxSlot)
+                            stretch = min(0.26, stretch + abs(dx) / max(slotW, 1) * 0.55)
+                        }
+                        .onEnded { _ in
+                            let targetIndex = min(max(Int(pillSlot.rounded()), 0), count - 1)
+                            let target = model.tabs[targetIndex].id
+                            let changed = target != model.active
+                            dragging = false
+                            stretch = 0
+                            lastTranslation = 0
+                            withAnimation(snapSpring) {
+                                pillSlot = CGFloat(targetIndex)
+                                if changed { model.active = target }
+                            }
+                            if changed { model.onSelect?(target) }
+                        }
+                )
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .glassEffect(.regular.interactive(), in: .capsule)
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .animation(.spring(duration: 0.38, bounce: 0.28), value: model.active)
+        .onAppear {
+            pillSlot = CGFloat(model.tabs.firstIndex(where: { $0.id == model.active }) ?? 0)
+        }
+        .onReceive(model.$active) { newValue in
+            guard !dragging, let idx = model.tabs.firstIndex(where: { $0.id == newValue }) else { return }
+            withAnimation(snapSpring) { pillSlot = CGFloat(idx) }
+        }
         .sensoryFeedback(.selection, trigger: model.active)
         .opacity(model.visible ? 1 : 0)
         .scaleEffect(model.visible ? 1 : 0.92, anchor: .bottom)
@@ -200,52 +231,60 @@ struct LiquidGlassTabBar_iOS26: View {
 @available(iOS 15.0, *)
 struct LegacyGlassTabBar: View {
     @ObservedObject var model: LiquidTabBarModel
-    @Namespace private var ns
+    @State private var pillSlot: CGFloat = 0
+    @State private var dragging = false
+    @State private var stretch: CGFloat = 0
+    @State private var lastTranslation: CGFloat = 0
+
+    private var snapSpring: Animation { .spring(response: 0.38, dampingFraction: 0.72) }
 
     var body: some View {
-        ZStack {
-            Capsule(style: .continuous)
-                .fill(.ultraThinMaterial)
-                .overlay(
-                    Capsule(style: .continuous)
-                        .strokeBorder(Color.white.opacity(0.45), lineWidth: 1)
-                )
-                .shadow(color: Color.black.opacity(0.16), radius: 14, x: 0, y: 8)
+        GeometryReader { geo in
+            let count = max(model.tabs.count, 1)
+            let slotW = geo.size.width / CGFloat(count)
+            let maxSlot = CGFloat(count - 1)
+            let activeIndex = model.tabs.firstIndex(where: { $0.id == model.active }) ?? 0
+            let clampedSlot = min(max(pillSlot, 0), maxSlot)
+            let pillX = clampedSlot * slotW
 
-            ZStack {
-                HStack(spacing: 0) {
-                    ForEach(Array(model.tabs.enumerated()), id: \.element.id) { _, tab in
-                        ZStack {
-                            if model.active == tab.id {
-                                Capsule(style: .continuous)
-                                    .fill(.ultraThinMaterial)
-                                    .overlay(
-                                        Capsule(style: .continuous)
-                                            .strokeBorder(Color.white.opacity(0.6), lineWidth: 1)
-                                    )
-                                    .matchedGeometryEffect(id: "legacy-pill", in: ns)
-                                    .shadow(color: Color.black.opacity(0.14), radius: 6, x: 0, y: 3)
-                            }
-                        }
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    }
-                }
-                .padding(6)
+            ZStack(alignment: .leading) {
+                Capsule(style: .continuous)
+                    .fill(.ultraThinMaterial)
+                    .overlay(
+                        Capsule(style: .continuous)
+                            .strokeBorder(Color.white.opacity(0.45), lineWidth: 1)
+                    )
+                    .shadow(color: Color.black.opacity(0.16), radius: 14, x: 0, y: 8)
+
+                Capsule(style: .continuous)
+                    .fill(.ultraThinMaterial)
+                    .overlay(
+                        Capsule(style: .continuous)
+                            .strokeBorder(Color.white.opacity(0.6), lineWidth: 1)
+                    )
+                    .frame(width: max(slotW - 10, 0), height: 48)
+                    .shadow(color: Color.black.opacity(0.14), radius: 6, x: 0, y: 3)
+                    .offset(x: pillX + 5)
+                    .scaleEffect(
+                        x: dragging ? 1 + stretch * 0.14 : 1,
+                        y: dragging ? 1 - stretch * 0.08 : 1
+                    )
 
                 HStack(spacing: 0) {
                     ForEach(Array(model.tabs.enumerated()), id: \.element.id) { index, tab in
                         Button {
                             guard model.active != tab.id else { return }
-                            withAnimation(.spring(response: 0.38, dampingFraction: 0.72)) {
+                            withAnimation(snapSpring) {
+                                pillSlot = CGFloat(index)
                                 model.active = tab.id
                             }
                             model.onSelect?(tab.id)
                         } label: {
                             VStack(spacing: 2) {
                                 Image(systemName: tab.icon)
-                                    .font(.system(size: 20, weight: model.active == tab.id ? .bold : .medium))
+                                    .font(.system(size: 19, weight: model.active == tab.id ? .bold : .medium))
                                 Text(model.label(index))
-                                    .font(.system(size: 10.5, weight: model.active == tab.id ? .bold : .semibold))
+                                    .font(.system(size: 10, weight: model.active == tab.id ? .bold : .semibold))
                                     .lineLimit(1)
                             }
                             .foregroundStyle(model.active == tab.id ? Color.primary : Color.primary.opacity(0.58))
@@ -256,11 +295,47 @@ struct LegacyGlassTabBar: View {
                         .accessibilityLabel(Text(model.label(index)))
                     }
                 }
-                .padding(6)
+                .padding(5)
             }
+            .frame(width: geo.size.width, height: geo.size.height)
+            .contentShape(Capsule())
+            .simultaneousGesture(
+                DragGesture(minimumDistance: 8)
+                    .onChanged { value in
+                        if !dragging {
+                            dragging = true
+                            lastTranslation = 0
+                            stretch = 0
+                            pillSlot = CGFloat(activeIndex)
+                        }
+                        let dx = value.translation.width - lastTranslation
+                        lastTranslation = value.translation.width
+                        let raw = CGFloat(activeIndex) + value.translation.width / max(slotW, 1)
+                        pillSlot = min(max(raw, 0), maxSlot)
+                        stretch = min(0.26, stretch + abs(dx) / max(slotW, 1) * 0.55)
+                    }
+                    .onEnded { _ in
+                        let targetIndex = min(max(Int(pillSlot.rounded()), 0), count - 1)
+                        let target = model.tabs[targetIndex].id
+                        let changed = target != model.active
+                        dragging = false
+                        stretch = 0
+                        lastTranslation = 0
+                        withAnimation(snapSpring) {
+                            pillSlot = CGFloat(targetIndex)
+                            if changed { model.active = target }
+                        }
+                        if changed { model.onSelect?(target) }
+                    }
+            )
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .animation(.spring(response: 0.38, dampingFraction: 0.72), value: model.active)
+        .onAppear {
+            pillSlot = CGFloat(model.tabs.firstIndex(where: { $0.id == model.active }) ?? 0)
+        }
+        .onReceive(model.$active) { newValue in
+            guard !dragging, let idx = model.tabs.firstIndex(where: { $0.id == newValue }) else { return }
+            withAnimation(snapSpring) { pillSlot = CGFloat(idx) }
+        }
         .opacity(model.visible ? 1 : 0)
         .scaleEffect(model.visible ? 1 : 0.92, anchor: .bottom)
         .offset(y: model.visible ? 0 : 14)
@@ -270,217 +345,13 @@ struct LegacyGlassTabBar: View {
 }
 
 /* ============================================================
- * 二、Safari 同款底部悬浮液态玻璃工具栏（三胶囊）
- * ============================================================ */
-
-@available(iOS 26.0, *)
-struct SafariGlassToolbar_iOS26: View {
-    @ObservedObject var model: LiquidTabBarModel
-    @State private var address: String = "github.com"
-    @FocusState private var addressFocused: Bool
-
-    var body: some View {
-        GlassEffectContainer(spacing: 8) {
-            HStack(spacing: 8) {
-                // 左胶囊：后退 / 前进
-                HStack(spacing: 0) {
-                    Button {
-                        address = "github.com"
-                        model.onSearchQuery?("")
-                        model.onSelect?("home")
-                    } label: {
-                        Image(systemName: "chevron.left")
-                            .font(.system(size: 16, weight: .semibold))
-                            .frame(width: 40, height: 52)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-
-                    Button {
-                        // 前进（PassVault 无浏览历史，保留占位）
-                    } label: {
-                        Image(systemName: "chevron.right")
-                            .font(.system(size: 16, weight: .semibold))
-                            .frame(width: 40, height: 52)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                }
-                .foregroundStyle(Color.primary.opacity(0.82))
-                .glassEffect(.regular.interactive(), in: .capsule)
-
-                // 中胶囊：菜单 + 居中 github.com + 清除（可聚焦弹出键盘，玻璃材质保持）
-                HStack(spacing: 8) {
-                    Button {
-                        // 菜单占位
-                    } label: {
-                        Image(systemName: "line.3.horizontal")
-                            .font(.system(size: 16, weight: .semibold))
-                            .frame(width: 28, height: 52)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-
-                    TextField("github.com", text: $address)
-                        .font(.system(size: 15, weight: .medium))
-                        .multilineTextAlignment(.center)
-                        .textFieldStyle(.plain)
-                        .focused($addressFocused)
-                        .submitLabel(.search)
-                        .onChange(of: address) { _, newValue in
-                            if newValue == "github.com" {
-                                model.onSearchQuery?("")
-                            } else {
-                                model.onSearchQuery?(newValue)
-                            }
-                        }
-
-                    Button {
-                        address = ""
-                        model.onSearchQuery?("")
-                    } label: {
-                        Image(systemName: "xmark")
-                            .font(.system(size: 13, weight: .bold))
-                            .frame(width: 28, height: 52)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .opacity(address.isEmpty ? 0.35 : 1)
-                }
-                .foregroundStyle(Color.primary.opacity(0.82))
-                .padding(.horizontal, 10)
-                .frame(height: 52)
-                .frame(maxWidth: .infinity)
-                .glassEffect(.regular.interactive(), in: .capsule)
-
-                // 右圆形胶囊：标签页
-                Button {
-                    addressFocused = false
-                } label: {
-                    Image(systemName: "square.on.square")
-                        .font(.system(size: 16, weight: .semibold))
-                        .frame(width: 52, height: 52)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .foregroundStyle(Color.primary.opacity(0.82))
-                .glassEffect(.regular.interactive(), in: .circle)
-            }
-        }
-        .frame(height: 52)
-    }
-}
-
-@available(iOS 15.0, *)
-struct SafariGlassToolbar_Legacy: View {
-    @ObservedObject var model: LiquidTabBarModel
-    @State private var address: String = "github.com"
-    @FocusState private var addressFocused: Bool
-
-    private var capsuleBg: some View {
-        Capsule(style: .continuous)
-            .fill(.ultraThinMaterial)
-            .overlay(Capsule(style: .continuous).strokeBorder(Color.white.opacity(0.45), lineWidth: 1))
-            .shadow(color: Color.black.opacity(0.14), radius: 10, x: 0, y: 6)
-    }
-
-    var body: some View {
-        HStack(spacing: 8) {
-            HStack(spacing: 0) {
-                Button {
-                    address = "github.com"
-                    model.onSearchQuery?("")
-                    model.onSelect?("home")
-                } label: {
-                    Image(systemName: "chevron.left")
-                        .font(.system(size: 16, weight: .semibold))
-                        .frame(width: 40, height: 52)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-
-                Button {} label: {
-                    Image(systemName: "chevron.right")
-                        .font(.system(size: 16, weight: .semibold))
-                        .frame(width: 40, height: 52)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-            }
-            .foregroundStyle(Color.primary.opacity(0.82))
-            .background(capsuleBg)
-
-            HStack(spacing: 8) {
-                Button {} label: {
-                    Image(systemName: "line.3.horizontal")
-                        .font(.system(size: 16, weight: .semibold))
-                        .frame(width: 28, height: 52)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-
-                TextField("github.com", text: $address)
-                    .font(.system(size: 15, weight: .medium))
-                    .multilineTextAlignment(.center)
-                    .textFieldStyle(.plain)
-                    .focused($addressFocused)
-                    .submitLabel(.search)
-                    .onChange(of: address) { newValue in
-                        if newValue == "github.com" {
-                            model.onSearchQuery?("")
-                        } else {
-                            model.onSearchQuery?(newValue)
-                        }
-                    }
-
-                Button {
-                    address = ""
-                    model.onSearchQuery?("")
-                } label: {
-                    Image(systemName: "xmark")
-                        .font(.system(size: 13, weight: .bold))
-                        .frame(width: 28, height: 52)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .opacity(address.isEmpty ? 0.35 : 1)
-            }
-            .foregroundStyle(Color.primary.opacity(0.82))
-            .padding(.horizontal, 10)
-            .frame(height: 52)
-            .frame(maxWidth: .infinity)
-            .background(capsuleBg)
-
-            Button {
-                addressFocused = false
-            } label: {
-                Image(systemName: "square.on.square")
-                    .font(.system(size: 16, weight: .semibold))
-                    .frame(width: 52, height: 52)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .foregroundStyle(Color.primary.opacity(0.82))
-            .background(
-                Circle()
-                    .fill(.ultraThinMaterial)
-                    .overlay(Circle().strokeBorder(Color.white.opacity(0.45), lineWidth: 1))
-                    .shadow(color: Color.black.opacity(0.14), radius: 10, x: 0, y: 6)
-            )
-        }
-        .frame(height: 52)
-    }
-}
-
-/* ============================================================
- * 三、宿主控制器：把原生液态玻璃底栏 / Safari 工具栏叠在 WebView 上
+ * 宿主控制器：只叠加一套原生液态玻璃底栏（替换网页底栏，不新增第二条）
  * ============================================================ */
 
 @objc(MainViewController)
 class MainViewController: CAPBridgeViewController {
 
     private var tabHost: UIHostingController<AnyView>?
-    private var safariHost: UIHostingController<AnyView>?
     private var cancellables = Set<AnyCancellable>()
 
     override func capacitorDidLoad() {
@@ -493,26 +364,23 @@ class MainViewController: CAPBridgeViewController {
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        setupNativeChrome()
+        setupNativeTabBar()
     }
 
-    private func setupNativeChrome() {
+    private func setupNativeTabBar() {
         guard LiquidTabBarModel.shared.enabled, tabHost == nil else { return }
         let model = LiquidTabBarModel.shared
 
         let tabRoot: AnyView
-        let safariRoot: AnyView
         if #available(iOS 26.0, *) {
             tabRoot = AnyView(LiquidGlassTabBar_iOS26(model: model))
-            safariRoot = AnyView(SafariGlassToolbar_iOS26(model: model))
         } else if #available(iOS 15.0, *) {
             tabRoot = AnyView(LegacyGlassTabBar(model: model))
-            safariRoot = AnyView(SafariGlassToolbar_Legacy(model: model))
         } else {
             return
         }
 
-        // TabBar：高 68pt、左右 16pt、底部安全区上方 8pt
+        // 紧贴 Home 指示条上方：高 58pt、左右 16pt、底部安全区上方 8pt（不再叠加额外 padding / Spacer）
         let tab = UIHostingController(rootView: tabRoot)
         tab.view.backgroundColor = .clear
         tab.view.translatesAutoresizingMaskIntoConstraints = false
@@ -522,66 +390,43 @@ class MainViewController: CAPBridgeViewController {
             tab.view.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 16),
             tab.view.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -16),
             tab.view.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -8),
-            tab.view.heightAnchor.constraint(equalToConstant: 68)
+            tab.view.heightAnchor.constraint(equalToConstant: 58)
         ])
         tab.didMove(toParent: self)
         tab.view.isHidden = true
         tabHost = tab
 
-        // Safari 三胶囊工具栏：在 TabBar 上方 8pt，高 52pt
-        let safari = UIHostingController(rootView: safariRoot)
-        safari.view.backgroundColor = .clear
-        safari.view.translatesAutoresizingMaskIntoConstraints = false
-        addChild(safari)
-        view.addSubview(safari.view)
-        NSLayoutConstraint.activate([
-            safari.view.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 16),
-            safari.view.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -16),
-            safari.view.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -(8 + 68 + 8)),
-            safari.view.heightAnchor.constraint(equalToConstant: 52)
-        ])
-        safari.didMove(toParent: self)
-        safari.view.isHidden = true
-        safariHost = safari
-
         model.$visible
-            .combineLatest(model.$active)
             .receive(on: RunLoop.main)
-            .sink { [weak self] pair in
-                self?.updateChromeVisibility(visible: pair.0, active: pair.1)
+            .sink { [weak self] visible in
+                self?.tabHost?.view.isHidden = !visible
             }
             .store(in: &cancellables)
-    }
-
-    private func updateChromeVisibility(visible: Bool, active: String) {
-        tabHost?.view.isHidden = !visible
-        safariHost?.view.isHidden = !(visible && active == "search")
     }
 }
 
 /* ============================================================
- * Preview：Apple Music TabBar + Safari 工具栏（含旧系统 fallback）
+ * Preview：原有三 Tab 的液态玻璃底栏（含旧系统 fallback）
  * ============================================================ */
 
-struct LiquidGlassChrome_Previews: PreviewProvider {
+struct LiquidGlassTabBar_Previews: PreviewProvider {
     static var previews: some View {
         let model = LiquidTabBarModel()
         model.visible = true
-        model.active = "radio"
+        model.active = "mail"
         return ZStack {
             LinearGradient(colors: [Color.black, Color.white], startPoint: .top, endPoint: .bottom)
-            VStack(spacing: 8) {
+            VStack {
+                Spacer()
                 if #available(iOS 26.0, *) {
-                    SafariGlassToolbar_iOS26(model: model)
                     LiquidGlassTabBar_iOS26(model: model)
                 } else if #available(iOS 15.0, *) {
-                    SafariGlassToolbar_Legacy(model: model)
                     LegacyGlassTabBar(model: model)
                 }
             }
             .padding(.horizontal, 16)
-            .padding(.vertical, 24)
+            .padding(.bottom, 24)
         }
-        .frame(width: 390, height: 220)
+        .frame(width: 390, height: 160)
     }
 }

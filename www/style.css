@@ -1987,7 +1987,7 @@ html.lg-webkit .lock-brand::before { animation: none; opacity: 0.8; }
   min-height: 0;
   display: flex;
   flex-direction: column;
-  animation: page-in 0.34s cubic-bezier(0.22, 1, 0.36, 1);
+  animation: page-in 0.28s cubic-bezier(0.32, 0.72, 0, 1);
 }
 .settings-page-head {
   flex: 0 0 auto;
@@ -2035,7 +2035,7 @@ html.lg-webkit .lock-brand::before { animation: none; opacity: 0.8; }
 .settings-page-body > .settings-page-content { display: none; }
 .settings-page-body > .settings-page-content.active {
   display: block;
-  animation: content-in 0.34s cubic-bezier(0.22, 1, 0.36, 1);
+  animation: content-in 0.28s cubic-bezier(0.32, 0.72, 0, 1);
 }
 
 /* 固定底部操作栏：详情页内的主操作常驻底部 */
@@ -2047,24 +2047,24 @@ html.lg-webkit .lock-brand::before { animation: none; opacity: 0.8; }
   padding: 12px 18px 14px;
   border-top: 1px solid var(--hairline);
   background: linear-gradient(180deg, rgba(255, 255, 255, 0.0), rgba(255, 255, 255, 0.55));
-  animation: foot-in 0.3s cubic-bezier(0.22, 1, 0.36, 1);
+  animation: foot-in 0.24s cubic-bezier(0.32, 0.72, 0, 1);
 }
 .settings-foot .btn { flex: 1; }
 .settings-foot .btn svg { margin-right: 4px; }
 
-/* 内容切换动画：只做位移动画，不做 opacity 0→1。
-   iOS WKWebView 里元素从 display:none 恢复时，带 opacity:0 的关键帧偶发不启动/停在透明，
-   表现为「设置抽屉打开了但里面一片空白」，所以这里只保留位移，最差也只是偏几像素。 */
+/* 页面切换动画：Apple App Store 风格「轻微缩放 + 轻微模糊」浮现，不做任何横向位移。
+   注意：iOS WKWebView 里元素从 display:none 恢复时，带 opacity:0 的关键帧偶发不启动/停在透明，
+   表现为「设置抽屉打开了但里面一片空白」，所以这里不写 opacity 关键帧（整页透明度由抽屉本身负责）。 */
 @keyframes page-in {
-  from { transform: translateX(26px); }
-  to { transform: none; }
+  from { transform: scale(0.975); filter: blur(4px); }
+  to { transform: scale(1); filter: blur(0); }
 }
 @keyframes content-in {
-  from { transform: translateX(16px); }
-  to { transform: none; }
+  from { transform: scale(0.98); filter: blur(3px); }
+  to { transform: scale(1); filter: blur(0); }
 }
 @keyframes foot-in {
-  from { transform: translateY(8px); }
+  from { transform: scale(0.98); }
   to { transform: none; }
 }
 
@@ -2291,14 +2291,14 @@ html.lg-webkit .lock-brand::before { animation: none; opacity: 0.8; }
   -webkit-backdrop-filter: blur(26px) saturate(125%) brightness(1.05);
   backdrop-filter: blur(26px) saturate(125%) brightness(1.05);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.7);
-  animation: mail-editor-in 0.3s cubic-bezier(0.22, 1, 0.36, 1);
+  animation: mail-editor-in 0.28s cubic-bezier(0.32, 0.72, 0, 1);
 }
 /* 打开邮箱编辑器时隐藏下面的抽屉头部，避免两层标题透出来叠字 */
 .drawer.editing .drawer-head,
 .drawer.editing .drawer-grip { visibility: hidden; }
 @keyframes mail-editor-in {
-  from { transform: translateX(28px); }
-  to { transform: none; }
+  from { transform: scale(0.97); filter: blur(4px); }
+  to { transform: scale(1); filter: blur(0); }
 }
 .mail-editor-head {
   flex: 0 0 auto;
@@ -2574,14 +2574,14 @@ html.lg-webkit .lock-brand::before { animation: none; opacity: 0.8; }
     height: 100vh;
     height: 100dvh;
   }
-  /* 列表做成悬浮玻璃卡片：四周留出壁纸，底部让位给悬浮导航栏 */
+  /* 列表玻璃卡片：自然延伸到屏幕底部，底栏直接悬浮在内容上方（不再提前截断留空灰区） */
   .list-col {
     position: absolute;
     top: calc(env(safe-area-inset-top) + 6px);
     left: 6px;
     right: 6px;
-    bottom: calc(88px + env(safe-area-inset-bottom));
-    border-radius: 28px;
+    bottom: 0;
+    border-radius: 28px 28px 0 0;
     box-shadow:
       0 18px 44px rgba(31, 41, 55, 0.14),
       0 2px 8px rgba(31, 41, 55, 0.07);
@@ -2590,25 +2590,61 @@ html.lg-webkit .lock-brand::before { animation: none; opacity: 0.8; }
   .list-head { padding: 10px 12px 10px; gap: 9px; align-items: center; }
   /* 新建入口统一用左下角可拖动的水滴，右上角 + 只在桌面端保留 */
   .list-head #btn-new { display: none; }
-  /* 搜索栏：磨砂毛玻璃胶囊（更透、更圆） */
+  /* 搜索栏：官方液态玻璃胶囊（透明无色：通透底色 + 顶部镜面亮边 + 内折射亮环 + 柔和投影） */
   .search-wrap {
+    position: relative;
+    overflow: hidden;
     border-radius: 999px;
-    background: linear-gradient(180deg,
-      rgba(255, 255, 255, 0.30) 0%,
-      rgba(255, 255, 255, 0.11) 52%,
-      rgba(255, 255, 255, 0.16) 100%);
-    -webkit-backdrop-filter: blur(18px) saturate(140%) brightness(1.06);
-    backdrop-filter: blur(18px) saturate(140%) brightness(1.06);
+    background:
+      radial-gradient(120% 180% at 12% -12%, rgba(255, 255, 255, 0.48) 0%, rgba(255, 255, 255, 0.14) 34%, transparent 58%),
+      linear-gradient(180deg,
+        rgba(255, 255, 255, 0.24) 0%,
+        rgba(255, 255, 255, 0.09) 48%,
+        rgba(255, 255, 255, 0.15) 100%);
+    -webkit-backdrop-filter: blur(24px) saturate(185%) brightness(1.06);
+    backdrop-filter: blur(24px) saturate(185%) brightness(1.06);
     box-shadow:
-      inset 0 0 0 1px rgba(255, 255, 255, 0.62),
-      inset 0 1.5px 0 0 rgba(255, 255, 255, 0.86),
-      inset 2px 2px 8px 2px rgba(255, 255, 255, 0.24),
-      inset -2px -2px 6px -1px rgba(255, 255, 255, 0.16),
-      0 4px 12px rgba(20, 22, 28, 0.06);
+      inset 0 0 0 1px rgba(255, 255, 255, 0.58),
+      inset 0 1.5px 0 0 rgba(255, 255, 255, 0.92),
+      inset 0 -1.5px 2px 0 rgba(255, 255, 255, 0.34),
+      inset 2px 2px 10px 2px rgba(255, 255, 255, 0.26),
+      inset -3px -3px 10px -2px rgba(255, 255, 255, 0.22),
+      inset 0 0 18px -4px rgba(255, 255, 255, 0.30),
+      0 8px 22px rgba(18, 22, 30, 0.10),
+      0 2px 6px rgba(18, 22, 30, 0.06);
     transition: background 0.25s ease, box-shadow 0.25s ease;
   }
-  .search-wrap svg { left: 14px; }
+  /* 顶部镜面高光 + 底部回光 */
+  .search-wrap::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    pointer-events: none;
+    background:
+      radial-gradient(64% 150% at 14% 0%, rgba(255, 255, 255, 0.55) 0%, rgba(255, 255, 255, 0.12) 34%, transparent 62%),
+      radial-gradient(48% 130% at 92% 100%, rgba(255, 255, 255, 0.32) 0%, transparent 60%),
+      linear-gradient(180deg, rgba(255, 255, 255, 0.34) 0%, transparent 42%);
+  }
+  /* 内折射亮环：贴近胶囊边缘的一圈玻璃折光 */
+  .search-wrap::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    pointer-events: none;
+    padding: 1.5px;
+    background: linear-gradient(180deg, rgba(255, 255, 255, 0.95) 0%, rgba(255, 255, 255, 0.28) 42%, rgba(255, 255, 255, 0.62) 100%);
+    -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+    -webkit-mask-composite: xor;
+    mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+    mask-composite: exclude;
+    opacity: 0.85;
+  }
+  .search-wrap svg { left: 14px; z-index: 1; }
   .search-wrap input {
+    position: relative;
+    z-index: 1;
     height: 44px;
     padding: 0 16px 0 38px;
     font-size: 15px;
@@ -2623,18 +2659,23 @@ html.lg-webkit .lock-brand::before { animation: none; opacity: 0.8; }
     box-shadow: none;
   }
   .search-wrap:focus-within {
-    background: linear-gradient(180deg,
-      rgba(255, 255, 255, 0.42) 0%,
-      rgba(255, 255, 255, 0.18) 52%,
-      rgba(255, 255, 255, 0.24) 100%);
+    background:
+      radial-gradient(120% 180% at 12% -12%, rgba(255, 255, 255, 0.58) 0%, rgba(255, 255, 255, 0.18) 34%, transparent 58%),
+      linear-gradient(180deg,
+        rgba(255, 255, 255, 0.34) 0%,
+        rgba(255, 255, 255, 0.14) 48%,
+        rgba(255, 255, 255, 0.22) 100%);
     box-shadow:
       inset 0 0 0 1.5px rgba(255, 255, 255, 0.92),
       inset 0 1.5px 0 0 rgba(255, 255, 255, 0.96),
-      0 0 0 4px rgba(255, 255, 255, 0.26),
-      0 6px 16px rgba(20, 22, 28, 0.08);
+      inset 2px 2px 10px 2px rgba(255, 255, 255, 0.30),
+      inset -3px -3px 10px -2px rgba(255, 255, 255, 0.26),
+      0 0 0 4px rgba(255, 255, 255, 0.24),
+      0 8px 22px rgba(18, 22, 30, 0.10);
   }
   .entry-list {
-    padding: 0 8px 16px;
+    /* 滚动到底部时留出「底栏高度 58 + 间距 8 + 呼吸 14」的避让，正常状态不出现空白 */
+    padding: 0 8px calc(80px + env(safe-area-inset-bottom));
     -webkit-overflow-scrolling: touch;
   }
   .entry-item { padding: 11px 10px; gap: 12px; }
@@ -2649,7 +2690,7 @@ html.lg-webkit .lock-brand::before { animation: none; opacity: 0.8; }
     position: fixed;
     top: calc(env(safe-area-inset-top) + 8px);
     left: 8px;
-    bottom: calc(90px + env(safe-area-inset-bottom));
+    bottom: calc(80px + env(safe-area-inset-bottom));
     width: min(78vw, 296px);
     z-index: 40;
     border-radius: 30px;
@@ -2892,25 +2933,55 @@ html.lg-webkit .lock-brand::before { animation: none; opacity: 0.8; }
        高浓度时加强磨砂；和电脑版面板「越透越清晰」的观感一致 */
     -webkit-backdrop-filter: blur(var(--drawer-blur, 10px)) saturate(108%) brightness(1.04);
     backdrop-filter: blur(var(--drawer-blur, 10px)) saturate(108%) brightness(1.04);
+    /* 底部 Tab 切页：Apple App Store 风格「交叉淡入淡出 + 轻微缩放浮现」，彻底去掉横向滑动/翻页。
+       旧页面：快速淡出 + 缩到 0.98 + 轻微模糊；新页面：0.97 → 1.0 + 透明度 0 → 1 + 去模糊。
+       页面始终挂载（visibility 控制显隐），不重建 DOM、不闪白、保留各自滚动位置与导航栈。 */
+    opacity: 0;
+    transform: scale(0.97);
+    transform-origin: 50% 55%;
+    visibility: hidden;
+    pointer-events: none;
+    transition:
+      opacity 0.14s ease,
+      transform 0.18s cubic-bezier(0.32, 0.72, 0, 1),
+      visibility 0s linear 0.18s;
+    will-change: opacity, transform;
   }
+  /* 轻微模糊只作用在内容层，避免 filter 干扰抽屉自身的 backdrop-filter 玻璃材质 */
+  .drawer > * { transition: filter 0.18s ease; }
+  .drawer:not(.open) > * { filter: blur(4px); }
+  .drawer.open {
+    opacity: 1;
+    transform: scale(1);
+    visibility: visible;
+    pointer-events: auto;
+    z-index: 161;
+    transition:
+      opacity 0.26s cubic-bezier(0.32, 0.72, 0, 1),
+      transform 0.30s cubic-bezier(0.32, 0.72, 0, 1),
+      visibility 0s linear 0s;
+  }
+  .drawer.open > * { filter: none; }
+  .drawer.no-anim,
+  .drawer.no-anim > * { transition: none !important; }
   /* 手机上抽屉铺满整屏，外面没有露出的页面；这层 22% 暗幕只会垫在抽屉背后把玻璃压成灰蒙，直接隐藏 */
   .drawer-scrim { display: none; }
   .drawer-grip { margin-top: calc(10px + env(safe-area-inset-top)); }
   .drawer-head { padding: 10px 16px 14px; }
   /* 底部留出悬浮状态栏（66px + 10px 间距）的高度，内容滚到底不会被挡住 */
-  .drawer-body { padding: 12px 14px calc(104px + env(safe-area-inset-bottom)); }
+  .drawer-body { padding: 12px 14px calc(80px + env(safe-area-inset-bottom)); }
   .mail-add-btn { height: 46px; font-size: 14px; }
   .mail-item { padding: 10px 10px; gap: 6px; border-radius: 16px; }
   .mail-editor-head { padding: calc(12px + env(safe-area-inset-top)) 14px 10px; }
   .mail-editor-body { padding: 12px 14px 18px; }
-  .mail-editor-foot { padding: 12px 14px calc(94px + env(safe-area-inset-bottom)); }
+  .mail-editor-foot { padding: 12px 14px calc(80px + env(safe-area-inset-bottom)); }
   .mail-provider { padding: 10px 3px 9px; border-radius: 16px; }
   .faceid-btn { height: 48px; font-size: 15px; }
-  .settings-home { padding: 12px 14px calc(102px + env(safe-area-inset-bottom)); }
+  .settings-home { padding: 12px 14px calc(80px + env(safe-area-inset-bottom)); }
   .settings-page-head { padding: 4px 14px 10px; }
-  .settings-page-body { padding: 12px 14px calc(102px + env(safe-area-inset-bottom)); }
+  .settings-page-body { padding: 12px 14px calc(80px + env(safe-area-inset-bottom)); }
   .settings-foot {
-    padding: 12px 14px calc(88px + env(safe-area-inset-bottom));
+    padding: 12px 14px calc(80px + env(safe-area-inset-bottom));
     background: none;
   }
   .settings-cards { grid-template-columns: 1fr; }
@@ -2930,11 +3001,12 @@ html.lg-webkit .lock-brand::before { animation: none; opacity: 0.8; }
     position: fixed;
     left: 14px;
     right: 14px;
-    bottom: calc(10px + env(safe-area-inset-bottom));
-    height: 66px;
+    /* 紧贴 Home 指示条上方：只保留系统底部安全区 + 8pt 间距 */
+    bottom: calc(8px + env(safe-area-inset-bottom));
+    height: 58px;
     /* 高于设置/邮箱抽屉（160），切到邮箱、设置时状态栏依然悬浮在底部可见 */
     z-index: 180;
-    border-radius: 33px;
+    border-radius: 29px;
     touch-action: none; /* 手指在状态栏上左右拖动时，不让页面滚动抢走手势 */
     transition: transform 0.34s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.26s ease;
   }
@@ -3021,8 +3093,9 @@ html.lg-webkit .lock-brand::before { animation: none; opacity: 0.8; }
      - scale 独立出来做果冻形变（.jelly 动画：拉长→压扁→回弹），同时有一道高光扫过 */
   .tab-pill {
     position: absolute;
-    top: 2px;
-    bottom: 2px;
+    /* 与原生 48pt 胶囊同步：58 高底栏内上下各留 5px */
+    top: 5px;
+    bottom: 5px;
     left: 5px;
     width: calc((100% - 10px) / 3);
     border-radius: 999px;
@@ -3175,26 +3248,30 @@ html.lg-webkit .lock-brand::before { animation: none; opacity: 0.8; }
   /* 按压：整体弹性缩到 0.93，松手由上面的弹簧曲线过冲回弹 */
   .tab-item:active { transform: scale(0.93); transition-duration: 0.08s; }
 
-  /* ---------- 液态玻璃圆珠（参考 CodePen Liquid Glass：圆形凸透镜 + 白色亮边环） ----------
-     左上角菜单键、详情页返回键与悬浮水滴共用这套「玻璃珠」配方：
-     极低不透明度白底 + 原生模糊提饱和 + 2px 白色描边环 + 内高光/内折射 + 悬浮投影 */
+  /* ---------- 液态玻璃圆珠（官方液态玻璃质感：透明无色球体 + 镜面高光 + 内折射亮边） ----------
+     左上角菜单键、详情页返回键与悬浮加号球共用这套「玻璃珠」配方 */
   #btn-menu.btn-icon,
   #btn-detail-back.btn-icon {
     position: relative;
     border-radius: 50%;
     color: var(--text);
     background:
-      radial-gradient(120% 120% at 32% 22%, rgba(255, 255, 255, 0.36) 0%, rgba(255, 255, 255, 0.06) 48%, rgba(255, 255, 255, 0.14) 100%),
-      rgba(255, 255, 255, 0.08);
-    -webkit-backdrop-filter: blur(10px) saturate(150%) brightness(1.08);
-    backdrop-filter: blur(10px) saturate(150%) brightness(1.08);
+      radial-gradient(120% 120% at 30% 20%,
+        rgba(255, 255, 255, 0.42) 0%,
+        rgba(255, 255, 255, 0.08) 42%,
+        rgba(255, 255, 255, 0.16) 100%),
+      rgba(255, 255, 255, 0.06);
+    -webkit-backdrop-filter: blur(16px) saturate(180%) brightness(1.06);
+    backdrop-filter: blur(16px) saturate(180%) brightness(1.06);
     box-shadow:
-      0 0 0 2px rgba(255, 255, 255, 0.62),
-      inset 0 0 0 1px rgba(255, 255, 255, 0.50),
-      inset 1.5px 1.5px 2px 0 rgba(255, 255, 255, 0.85),
-      inset -2px -2px 6px -1px rgba(255, 255, 255, 0.35),
-      inset 0 0 14px -2px rgba(255, 255, 255, 0.40),
-      0 12px 26px rgba(18, 22, 30, 0.18),
+      0 0 0 1px rgba(255, 255, 255, 0.55),
+      inset 0 0 0 1px rgba(255, 255, 255, 0.42),
+      inset 0 1.5px 0 0 rgba(255, 255, 255, 0.92),
+      inset 1.5px 1.5px 3px 0 rgba(255, 255, 255, 0.80),
+      inset -2px -3px 8px -1px rgba(255, 255, 255, 0.42),
+      inset 0 -6px 12px -6px rgba(70, 85, 110, 0.20),
+      inset 0 0 16px -2px rgba(255, 255, 255, 0.34),
+      0 12px 28px rgba(18, 22, 30, 0.18),
       0 3px 8px rgba(18, 22, 30, 0.10);
     transition: transform 0.45s var(--spring), background 0.25s ease, box-shadow 0.25s ease;
   }
@@ -3209,8 +3286,9 @@ html.lg-webkit .lock-brand::before { animation: none; opacity: 0.8; }
     border-radius: 50%;
     pointer-events: none;
     background:
-      radial-gradient(circle at 31% 24%, rgba(255, 255, 255, 0.85) 0%, rgba(255, 255, 255, 0.22) 15%, transparent 32%),
-      radial-gradient(circle at 50% 50%, transparent 60%, rgba(255, 255, 255, 0.10) 76%, rgba(255, 255, 255, 0.46) 92%, rgba(255, 255, 255, 0.78) 97%, transparent 100%);
+      radial-gradient(circle at 30% 22%, rgba(255, 255, 255, 0.92) 0%, rgba(255, 255, 255, 0.26) 14%, transparent 32%),
+      radial-gradient(circle at 74% 82%, rgba(255, 255, 255, 0.34) 0%, transparent 26%),
+      radial-gradient(circle at 50% 50%, transparent 58%, rgba(255, 255, 255, 0.10) 74%, rgba(255, 255, 255, 0.50) 91%, rgba(255, 255, 255, 0.82) 97%, transparent 100%);
   }
   #btn-menu.btn-icon svg,
   #btn-detail-back.btn-icon svg { position: relative; z-index: 1; }
@@ -3321,7 +3399,7 @@ html.lg-webkit .lock-brand::before { animation: none; opacity: 0.8; }
   .drawer,
   .detail-col { touch-action: pan-y; }
 
-  .toast-stack { bottom: calc(96px + env(safe-area-inset-bottom)); }
+  .toast-stack { bottom: calc(80px + env(safe-area-inset-bottom)); }
   .modal { padding: 16px; }
 }
 
@@ -3454,6 +3532,13 @@ html.dark-wallpaper #btn-detail-back.btn-icon { color: #fff; background: radial-
   to { opacity: 1; transform: scale(1); }
 }
 .app-view { animation: app-in 0.36s cubic-bezier(0.22, 1, 0.36, 1); }
+
+/* 返回「列表」Tab：列表页轻微缩放浮现 + 去模糊（背景壁纸保持稳定，不做横向位移） */
+@keyframes tab-list-in {
+  from { opacity: 0.72; transform: scale(0.975); filter: blur(3px); }
+  to { opacity: 1; transform: scale(1); filter: blur(0); }
+}
+.list-col.tab-page-enter { animation: tab-list-in 0.28s cubic-bezier(0.32, 0.72, 0, 1); }
 
 /* 列表项逐条错开出现 */
 @keyframes item-in {
@@ -3819,8 +3904,11 @@ html.kb-open .lock-view { gap: 18px; }
 .wn-author { font-size: 12px; font-weight: 600; color: var(--text-2); letter-spacing: 0.5px; opacity: 0.92; }
 
 /* ---------- 3) 抽屉切换动画 ---------- */
-.drawer {
-  transition: transform 0.34s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.22s ease;
+/* 桌面端（宽度 > 640px）仍保留右侧抽屉滑入；手机端底部 Tab 切页由上面的淡入+缩放转场接管 */
+@media (min-width: 641px) {
+  .drawer {
+    transition: transform 0.34s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.22s ease;
+  }
 }
 .drawer.no-anim { transition: none !important; }
 .drawer-scrim { transition: opacity 0.26s ease; }
@@ -3879,40 +3967,42 @@ html.effects-tilt .quick-chip.tilting {
   .whats-new-card { width: 100%; max-height: 84vh; }
   .whats-new-body { padding: 2px 16px 18px; }
 
-  /* 加号玻璃球：降低白度、加强毛玻璃模糊，图标改为深色 */
+  /* 加号悬浮球：官方液态玻璃圆球（透明无色：通透底色 + 左上镜面高光 + 底部回光 + 内折射环） */
   .glass-orb {
     color: var(--text);
     background:
-      radial-gradient(120% 120% at 32% 22%,
-        rgba(255, 255, 255, 0.16) 0%,
-        rgba(255, 255, 255, 0.02) 46%,
-        rgba(255, 255, 255, 0.06) 100%),
+      radial-gradient(120% 120% at 30% 20%,
+        rgba(255, 255, 255, 0.24) 0%,
+        rgba(255, 255, 255, 0.04) 44%,
+        rgba(255, 255, 255, 0.10) 100%),
       rgba(130, 140, 158, 0.07);
-    -webkit-backdrop-filter: blur(20px) saturate(165%) brightness(1.02);
-    backdrop-filter: blur(20px) saturate(165%) brightness(1.02);
+    -webkit-backdrop-filter: blur(22px) saturate(185%) brightness(1.04);
+    backdrop-filter: blur(22px) saturate(185%) brightness(1.04);
     box-shadow:
-      0 0 0 1px rgba(255, 255, 255, 0.50),
-      inset 0 0 0 1px rgba(255, 255, 255, 0.28),
-      inset 1px 1px 1.5px 0 rgba(255, 255, 255, 0.48),
-      inset -2px -2px 8px -1px rgba(255, 255, 255, 0.18),
-      inset 0 -8px 14px -8px rgba(80, 90, 110, 0.22),
-      inset 0 0 24px -8px rgba(255, 255, 255, 0.20),
-      0 12px 26px rgba(18, 22, 30, 0.20),
+      0 0 0 1px rgba(255, 255, 255, 0.55),
+      inset 0 0 0 1px rgba(255, 255, 255, 0.34),
+      inset 0 1.5px 0 0 rgba(255, 255, 255, 0.72),
+      inset 1.5px 1.5px 2.5px 0 rgba(255, 255, 255, 0.62),
+      inset -2px -3px 9px -1px rgba(255, 255, 255, 0.28),
+      inset 0 -8px 16px -8px rgba(70, 85, 110, 0.24),
+      inset 0 0 26px -8px rgba(255, 255, 255, 0.26),
+      0 14px 30px rgba(18, 22, 30, 0.20),
       0 3px 8px rgba(18, 22, 30, 0.10);
   }
   .glass-orb::after {
     background:
-      radial-gradient(circle at 30% 22%, rgba(255, 255, 255, 0.46) 0%, rgba(255, 255, 255, 0.10) 14%, transparent 30%),
-      radial-gradient(circle at 50% 50%, transparent 64%, rgba(255, 255, 255, 0.04) 80%, rgba(255, 255, 255, 0.22) 93%, rgba(255, 255, 255, 0.44) 97%, transparent 100%);
+      radial-gradient(circle at 30% 22%, rgba(255, 255, 255, 0.68) 0%, rgba(255, 255, 255, 0.16) 14%, transparent 32%),
+      radial-gradient(circle at 74% 82%, rgba(255, 255, 255, 0.26) 0%, transparent 26%),
+      radial-gradient(circle at 50% 50%, transparent 62%, rgba(255, 255, 255, 0.06) 78%, rgba(255, 255, 255, 0.28) 92%, rgba(255, 255, 255, 0.52) 97%, transparent 100%);
   }
   .glass-orb::before {
-    -webkit-backdrop-filter: saturate(150%) brightness(1.05) contrast(1.02);
-    backdrop-filter: saturate(150%) brightness(1.05) contrast(1.02);
+    -webkit-backdrop-filter: saturate(165%) brightness(1.08) contrast(1.04);
+    backdrop-filter: saturate(165%) brightness(1.08) contrast(1.04);
   }
-  .glass-orb svg { color: var(--text); opacity: 0.8; filter: none; }
+  .glass-orb svg { color: var(--text); opacity: 0.86; filter: none; }
   .glass-orb-spec {
     background: radial-gradient(circle at var(--mx, 50%) var(--my, 50%),
-      rgba(255, 255, 255, 0.55), rgba(255, 255, 255, 0.12) 36%, transparent 68%);
+      rgba(255, 255, 255, 0.62), rgba(255, 255, 255, 0.14) 36%, transparent 68%);
   }
 }
 html.lg-webkit .glass-orb::before {
@@ -4662,7 +4752,10 @@ html[data-theme="dark"] .activate-code-input:focus {
 html[data-theme="dark"] .activate-view .lock-brand .logo { filter: invert(0.92) drop-shadow(0 6px 14px rgba(0, 0, 0, 0.45)); }
 
 /* ============ iOS 原生液态玻璃底栏启用时 ============
-   隐藏网页底栏，由 SwiftUI 原生底栏接管；内容底部仍保留让位空间 */
+   隐藏网页底栏，由 SwiftUI 原生底栏接管；列表卡片自然延伸到底部，底栏悬浮其上 */
 html.native-tabbar .tabbar { display: none !important; }
-html.native-tabbar .list-col { bottom: calc(88px + env(safe-area-inset-bottom)); }
-html.native-tabbar .toast-stack { bottom: calc(96px + env(safe-area-inset-bottom)); }
+html.native-tabbar .toast-stack { bottom: calc(80px + env(safe-area-inset-bottom)); }
+
+/* ============ 「发现新内容」更新弹窗打开时隐藏底部悬浮导航栏 ============
+   只做隐藏/恢复联动：弹窗关闭后自动恢复，不影响其他控件 */
+html.wn-open .tabbar { opacity: 0 !important; visibility: hidden !important; pointer-events: none !important; }

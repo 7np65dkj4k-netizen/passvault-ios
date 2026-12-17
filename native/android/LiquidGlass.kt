@@ -34,8 +34,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Email
-import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.List
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -79,8 +78,9 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /* ============================================================
- * PassVault 安卓原生液态玻璃底栏（酷安 / AndroidLiquidGlass 同源管线）
+ * PassVault 安卓原生液态玻璃底栏（AndroidLiquidGlass 同源管线）
  *
+ * - 保留 App 原有的三个 Tab：列表 list / 邮箱 mail / 设置 settings（文案、图标、顺序、绑定不变）
  * - Jetpack Compose 覆盖层叠在 Capacitor WebView 之上（只占底部区域，不影响页面触摸）
  * - Android 13+（API 33+）：AGSL RuntimeShader 单 pass 透镜管线
  *   对底栏下方真实页面内容（PixelCopy 截取的底部区域）做背景采样：
@@ -92,10 +92,9 @@ import kotlin.math.roundToInt
 
 object LiquidGlassState {
     var visible by mutableStateOf(false)
-    var active by mutableStateOf("home")
-    var labels by mutableStateOf(listOf("首页", "广播", "资料库", "搜索"))
+    var active by mutableStateOf("list")
+    var labels by mutableStateOf(listOf("列表", "邮箱", "设置"))
     var onSelect: ((String) -> Unit)? = null
-    var onSearchQuery: ((String) -> Unit)? = null
 }
 
 @CapacitorPlugin(name = "LiquidTabBar")
@@ -112,7 +111,7 @@ class LiquidGlassPlugin : Plugin() {
     @PluginMethod
     fun update(call: PluginCall) {
         val visible = call.getBoolean("visible", false) ?: false
-        val active = call.getString("active", "home") ?: "home"
+        val active = call.getString("active", "list") ?: "list"
         val labels = call.getArray("labels")
         val list = ArrayList<String>()
         if (labels != null) {
@@ -123,12 +122,9 @@ class LiquidGlassPlugin : Plugin() {
         activity?.runOnUiThread {
             LiquidGlassState.visible = visible
             LiquidGlassState.active = active
-            if (list.size == 4) LiquidGlassState.labels = list
+            if (list.size == 3) LiquidGlassState.labels = list
             LiquidGlassState.onSelect = { tab ->
                 notifyListeners("tabSelected", JSObject().put("tab", tab))
-            }
-            LiquidGlassState.onSearchQuery = { query ->
-                notifyListeners("searchQuery", JSObject().put("query", query))
             }
         }
         val ret = JSObject()
@@ -316,8 +312,8 @@ private fun LiquidGlassNavBar(activity: Activity, overlayView: View) {
     val labels = LiquidGlassState.labels
     if (!visible) return
 
-    val tabs = listOf("home", "radio", "library", "search")
-    val icons = listOf(Icons.Filled.Home, Icons.Filled.Email, Icons.Filled.Settings, Icons.Filled.Search)
+    val tabs = listOf("list", "mail", "settings")
+    val icons = listOf(Icons.Filled.List, Icons.Filled.Email, Icons.Filled.Settings)
     val density = LocalDensity.current
     val haptic = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
@@ -370,7 +366,7 @@ private fun LiquidGlassNavBar(activity: Activity, overlayView: View) {
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
-                .height(64.dp)
+                .height(58.dp)
                 .onGloballyPositioned { barWidthPx = it.size.width.toFloat() }
                 .pointerInput(tabs) {
                     detectTapGestures { offset ->
@@ -416,7 +412,7 @@ private fun LiquidGlassNavBar(activity: Activity, overlayView: View) {
             GlassSurface(
                 backdrop = backdrop,
                 backdropSize = backdropSize,
-                cornerRadius = 32.dp,
+                cornerRadius = 29.dp,
                 tint = Color.Transparent,
                 tintAmount = 0f,
                 modifier = Modifier.matchParentSize()
@@ -429,9 +425,9 @@ private fun LiquidGlassNavBar(activity: Activity, overlayView: View) {
             Box(
                 modifier = Modifier
                     .align(Alignment.CenterStart)
-                    .padding(vertical = 4.dp)
+                    .padding(vertical = 5.dp)
                     .width(if (indicatorWidth.value > 0f) indicatorWidth else 0.dp)
-                    .height(56.dp)
+                    .height(48.dp)
                     .offset(x = indicatorLeft)
                     .graphicsLayer {
                         val press = if (dragging) 1.10f else 1.0f
@@ -442,7 +438,7 @@ private fun LiquidGlassNavBar(activity: Activity, overlayView: View) {
                 GlassSurface(
                     backdrop = backdrop,
                     backdropSize = backdropSize,
-                    cornerRadius = 28.dp,
+                    cornerRadius = 24.dp,
                     tint = Color.White,
                     tintAmount = 0f,
                     modifier = Modifier.matchParentSize()
@@ -466,7 +462,7 @@ private fun LiquidGlassNavBar(activity: Activity, overlayView: View) {
                                 contentDescription = labels.getOrElse(index) { id },
                                 tint = fg,
                                 modifier = Modifier
-                                    .size(21.dp)
+                                    .size(19.dp)
                                     .graphicsLayer {
                                         scaleX = if (selected) 1.1f else 1f
                                         scaleY = if (selected) 1.1f else 1f
@@ -491,7 +487,7 @@ object LiquidGlassOverlay {
     fun install(activity: Activity) {
         val root = activity.findViewById<ViewGroup>(android.R.id.content) ?: return
         if (root.findViewWithTag<View>("passvault_glass_overlay") != null) return
-        val heightPx = (84 * activity.resources.displayMetrics.density).toInt()
+        val heightPx = (74 * activity.resources.displayMetrics.density).toInt()
         val composeView = ComposeView(activity)
         composeView.tag = "passvault_glass_overlay"
         composeView.setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnDetachedFromWindow)
