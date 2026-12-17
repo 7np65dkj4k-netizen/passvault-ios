@@ -318,6 +318,19 @@
             </div>
 
             <div class="form-group">
+              <label>图标</label>
+              <div class="icon-picker-row">
+                <span class="avatar icon-preview" id="f-icon-preview">G</span>
+                <div class="icon-actions">
+                  <button type="button" class="btn btn-ghost btn-xs" id="btn-pick-icon">从相册选择</button>
+                  <button type="button" class="btn btn-ghost btn-xs hidden" id="btn-clear-icon">清除图标</button>
+                  <input type="file" id="f-icon-file" accept="image/*" class="hidden" />
+                </div>
+              </div>
+              <p class="muted small-text">不选就用标题首字母；从相册选一张图片当图标，会自动裁成正方形并压缩保存。</p>
+            </div>
+
+            <div class="form-group">
               <label for="f-category">分类</label>
               <select id="f-category"></select>
             </div>
@@ -621,6 +634,16 @@
                 <button type="button" data-value="auto">跟随系统</button>
                 <button type="button" data-value="light">浅色</button>
                 <button type="button" data-value="dark">深色</button>
+              </div>
+            </section>
+
+            <section class="settings-section">
+              <h3>列表显示大小</h3>
+              <p class="muted small-text">调整列表里每条记录的图标和文字大小，默认「大」，接近系统密码 App 的显示效果。</p>
+              <div class="segmented theme-seg" id="s-list-size-seg">
+                <button type="button" data-value="standard">标准</button>
+                <button type="button" data-value="large">大</button>
+                <button type="button" data-value="xlarge">超大</button>
               </div>
             </section>
 
@@ -943,7 +966,7 @@
       <header class="modal-head">
         <div>
           <h3 id="wn-title">发现新内容</h3>
-          <p class="muted small-text" id="wn-sub">PassVault 2.1.8</p>
+          <p class="muted small-text" id="wn-sub">PassVault 2.1.9</p>
         </div>
         <div class="modal-head-actions">
           <button type="button" class="btn btn-ghost btn-xs" id="btn-wn-close">知道了</button>

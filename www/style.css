@@ -4771,3 +4771,33 @@ html.native-sidebar .sidebar-scrim { display: none !important; }
 /* ============ 「发现新内容」更新弹窗打开时隐藏底部悬浮导航栏 ============
    只做隐藏/恢复联动：弹窗关闭后自动恢复，不影响其他控件 */
 html.wn-open .tabbar { opacity: 0 !important; visibility: hidden !important; pointer-events: none !important; }
+
+
+/* ============ 列表显示大小（设置 → 外观 → 列表显示大小） ============
+   默认「大」：接近系统密码 App 的条目比例（大图标 + 大标题） */
+html[data-list-size="standard"] .entry-item { padding: 11px 10px; gap: 12px; }
+html[data-list-size="standard"] .entry-item .avatar { width: 38px; height: 38px; font-size: 15px; border-radius: 11px; }
+html[data-list-size="standard"] .entry-item .entry-title { font-size: 15px; }
+html[data-list-size="standard"] .entry-item .entry-sub { font-size: 13px; }
+
+html[data-list-size="large"] .entry-item { padding: 14px 12px; gap: 14px; }
+html[data-list-size="large"] .entry-item .avatar { width: 46px; height: 46px; font-size: 18px; border-radius: 13px; }
+html[data-list-size="large"] .entry-item .entry-title { font-size: 17px; }
+html[data-list-size="large"] .entry-item .entry-sub { font-size: 14.5px; }
+
+html[data-list-size="xlarge"] .entry-item { padding: 17px 12px; gap: 15px; }
+html[data-list-size="xlarge"] .entry-item .avatar { width: 52px; height: 52px; font-size: 20px; border-radius: 15px; }
+html[data-list-size="xlarge"] .entry-item .entry-title { font-size: 19px; }
+html[data-list-size="xlarge"] .entry-item .entry-sub { font-size: 16px; }
+
+
+/* ============ 自定义记录图标（从相册选图片） ============ */
+.icon-picker-row { display: flex; align-items: center; gap: 12px; }
+.icon-preview { flex: 0 0 auto; }
+.icon-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.avatar.has-photo {
+  background-size: cover !important;
+  background-position: center !important;
+  background-repeat: no-repeat !important;
+  color: transparent !important;
+}

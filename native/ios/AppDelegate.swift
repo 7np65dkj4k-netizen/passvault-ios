@@ -447,6 +447,7 @@ final class NativeChromeModel: ObservableObject {
 }
 
 extension View {
+    @available(iOS 15.0, *)
     @ViewBuilder
     func pvGlassCircle(interactive: Bool) -> some View {
         if #available(iOS 26.0, *) {
@@ -463,6 +464,7 @@ extension View {
         }
     }
 
+    @available(iOS 15.0, *)
     @ViewBuilder
     func pvGlassCapsule(interactive: Bool) -> some View {
         if #available(iOS 26.0, *) {

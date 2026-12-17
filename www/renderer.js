@@ -4,7 +4,7 @@ const api = window.passvault;
 /** 翻译助手（i18n.js 负责具体语言） */
 const t = (text, vars) => (window.I18N ? window.I18N.t(text, vars) : String(text));
 
-const APP_VERSION = '2.1.8';
+const APP_VERSION = '2.1.9';
 
 /* ============================== 状态 ============================== */
 
@@ -86,10 +86,26 @@ function initialOf(text) {
   return trimmed ? [...trimmed][0] : '?';
 }
 
-function setAvatar(node, text) {
-  node.textContent = initialOf(text);
-  // 无色玻璃头像：不再按文字分配彩色底，统一由 CSS 的半透明白玻璃负责
+function isPhotoIcon(icon) {
+  return typeof icon === 'string' && /^data:image\//i.test(icon);
+}
+
+function setAvatar(node, text, icon) {
+  const custom = String(icon || '').trim();
+  node.classList.remove('has-icon', 'has-photo');
   node.style.background = '';
+  node.style.backgroundImage = '';
+  if (isPhotoIcon(custom)) {
+    // 相册自定义图标：铺满头像圆角方块
+    node.textContent = '';
+    node.classList.add('has-photo');
+    node.style.backgroundImage = `url("${custom}")`;
+  } else if (custom) {
+    node.textContent = custom;
+    node.classList.add('has-icon');
+  } else {
+    node.textContent = initialOf(text);
+  }
 }
 
 function formatTime(iso) {
@@ -167,6 +183,25 @@ function restoreGlassAlpha() {
 /* ============================== 主题（浅色 / 深色 / 跟随系统） ============================== */
 
 const THEMES = ['auto', 'light', 'dark'];
+const LIST_SIZES = ['standard', 'large', 'xlarge'];
+let listSizePref = 'large';
+
+function applyListSize(pref, persist) {
+  const size = LIST_SIZES.includes(pref) ? pref : 'large';
+  listSizePref = size;
+  document.documentElement.setAttribute('data-list-size', size);
+  const seg = $('s-list-size-seg');
+  if (seg) {
+    seg.querySelectorAll('button[data-value]').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.value === size);
+    });
+  }
+  if (persist) {
+    state.settings.listSize = size;
+    call(api.updateSettings, { listSize: size }).catch(() => {});
+  }
+  return size;
+}
 let themePref = 'auto';
 const systemDarkQuery = window.matchMedia
   ? window.matchMedia('(prefers-color-scheme: dark)')
@@ -273,7 +308,9 @@ function applyLanguage(lang, persist) {
 /* ============================== 版本更新内容弹窗 ============================== */
 
 const RELEASE_NOTES = {
-  '2.1.8': [
+  '2.1.9': [
+    ['列表显示变大，还能在设置里调', '列表里每条记录的头像、标题和副标题都放大了，默认「大」接近苹果自带密码 App 的显示效果，一眼更好认；想改大小可以到「设置 → 外观 → 列表显示大小」里选标准 / 大 / 超大，切换马上生效并会记住。'],
+    ['每条记录可以从相册选自定义图标', '新建或编辑记录时，标题下面多了「图标」一栏：点「从相册选择」挑一张图片，会自动裁成正方形并压缩保存，列表和详情页都会显示这张图当图标；不选就用标题首字母，也可以点「清除图标」换回首字母，编辑时会自动带出原来的图标。'],
     ['顶部搜索栏、菜单和加号改成系统原生玻璃控件', '在 iPhone 上，顶部搜索框、左上角菜单圆球和右侧加号圆球不再由网页绘制，而是用手机系统的原生控件重做，系统版本够新时直接用苹果官方的透明液态玻璃材质，和底部导航栏是同一套效果。功能没变：点菜单打开分类，输入关键词照样筛选列表，点加号还是新建记录；加号球依然可以按住拖动，松手会弹到屏幕边缘。'],
     ['左侧分类抽屉换成液态玻璃，并支持手指拖动', '从屏幕最左边向右滑就能拉出分类抽屉，面板会跟着手指走；打开后按住面板往右拖可以关掉，拖到边界会有回弹阻尼，松手按拖动距离和速度自动决定打开还是关闭。抽屉打开时主页面会轻轻缩小并变暗变模糊，抽屉本身保持清晰通透的玻璃质感；选中的分类变成一颗凸起的玻璃小胶囊，点一下或按住上下滑过分类都能切换，点铅笔改名字、点 × 删除、点「＋ 新建分类」都照常可用；打开抽屉时底部导航栏会自动让开，关掉后恢复。'],
     ['底部导航栏更贴底，页面不再被截断', '底部导航栏往下挪了一点，正好停在屏幕底部横条上方，高度也收窄了，看起来更紧凑；原来的白色列表卡片现在一直铺到屏幕最底下，导航栏像一块玻璃浮在内容上面，后面能隐约看到列表，不再悬在一片空白灰底上。滑到最底部时，最后一条记录会完整露在导航栏上方，不会被挡住，平时也不会多出一大片空白。'],
@@ -300,7 +337,7 @@ const RELEASE_NOTES = {
 
 // 本次更新与之前两次更新合并为同一组展示
 const RELEASE_GROUPS = [
-  { v: '2.1.8', label: '本次更新' }
+  { v: '2.1.9', label: '本次更新' }
 ];
 
 let whatsNewOpen = false;
@@ -1122,6 +1159,7 @@ async function enterApp() {
   // 应用外观模式与界面语言（保险库里的设置是最终来源）
   if (THEMES.includes(state.settings.theme)) applyTheme(state.settings.theme, false);
   if (state.settings.language) applyLanguage(state.settings.language, false);
+  applyListSize(state.settings.listSize, false);
   applyGlassAlpha(state.settings.glassAlpha);
 
   document.documentElement.classList.remove('kb-open');
@@ -1448,7 +1486,7 @@ function renderList() {
 
     const avatar = document.createElement('div');
     avatar.className = 'avatar';
-    setAvatar(avatar, entry.title);
+    setAvatar(avatar, entry.title, entry.icon);
 
     const meta = document.createElement('div');
     meta.className = 'entry-meta';
@@ -1851,7 +1889,7 @@ function makeMiniBtn(text, onClick, extraClass) {
 }
 
 function renderDetail(entry) {
-  setAvatar($('d-avatar'), entry.title);
+  setAvatar($('d-avatar'), entry.title, entry.icon);
   $('d-title').textContent = entry.title || '(无标题)';
   $('d-subtitle').textContent = categoryName(entry.category);
   const updatedEl = $('d-updated');
@@ -1988,12 +2026,73 @@ function syncCustomCategoryField() {
   if (!isOther) $('f-custom-cat').value = '';
 }
 
+let editorIcon = '';
+
+/** 刷新编辑器里的图标预览与「清除图标」按钮 */
+function renderEditorIcon() {
+  const preview = $('f-icon-preview');
+  const clearBtn = $('btn-clear-icon');
+  const fileInput = $('f-icon-file');
+  if (clearBtn) clearBtn.classList.toggle('hidden', !editorIcon);
+  if (preview) {
+    preview.classList.remove('has-icon', 'has-photo');
+    preview.style.backgroundImage = '';
+    if (isPhotoIcon(editorIcon)) {
+      preview.textContent = '';
+      preview.classList.add('has-photo');
+      preview.style.backgroundImage = `url("${editorIcon}")`;
+    } else if (editorIcon) {
+      preview.textContent = editorIcon;
+      preview.classList.add('has-icon');
+    } else {
+      preview.textContent = initialOf($('f-title') ? $('f-title').value : '');
+    }
+  }
+  if (fileInput) fileInput.value = '';
+}
+
+/** 把相册选的图片裁成正方形并压缩成小尺寸 data URL（加密后存在本地保险库里） */
+function readIconFromFile(file) {
+  return new Promise((resolve, reject) => {
+    if (!file) return reject(new Error('没有选择图片'));
+    if (file.type && !file.type.startsWith('image/')) return reject(new Error('请选择图片文件'));
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('读取图片失败'));
+    reader.onload = () => {
+      const img = new Image();
+      img.onerror = () => reject(new Error('图片无法识别'));
+      img.onload = () => {
+        try {
+          const SIZE = 160;
+          const canvas = document.createElement('canvas');
+          canvas.width = SIZE;
+          canvas.height = SIZE;
+          const ctx = canvas.getContext('2d');
+          const w = img.naturalWidth || img.width;
+          const h = img.naturalHeight || img.height;
+          const side = Math.min(w, h);
+          const sx = (w - side) / 2;
+          const sy = (h - side) / 2;
+          ctx.drawImage(img, sx, sy, side, side, 0, 0, SIZE, SIZE);
+          resolve(canvas.toDataURL('image/jpeg', 0.84));
+        } catch (err) {
+          reject(new Error('处理图片失败'));
+        }
+      };
+      img.src = String(reader.result || '');
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
 async function openEditor(entry) {
   state.view = 'edit';
   state.editingId = entry ? entry.id : null;
 
   $('editor-title').textContent = entry ? '编辑记录' : '新建记录';
   $('f-title').value = entry?.title || '';
+  editorIcon = entry?.icon || '';
+  renderEditorIcon();
   // 新建时默认选中当前筛选的分类；在「全部/收藏」下默认第一个真实分类（而不是「自定义」，否则会直接弹出命名框）
   const defaultCat = state.categories.some((c) => c.id === state.filter)
     ? state.filter
@@ -2090,6 +2189,7 @@ async function handleSaveEntry(event) {
   const payload = {
     id: state.editingId || undefined,
     title: $('f-title').value,
+    icon: editorIcon || '',
     category: categoryId,
     username: $('f-username').value,
     password: $('f-password').value,
@@ -3304,6 +3404,32 @@ function bindEvents() {
   if (detailBack) detailBack.addEventListener('click', () => showEmptyState());
 
   $('entry-form').addEventListener('submit', handleSaveEntry);
+  // 自定义图标：从相册选择图片（自动裁成正方形压缩保存），可清除回标题首字母
+  const pickIconBtn = $('btn-pick-icon');
+  const iconFileInput = $('f-icon-file');
+  const clearIconBtn = $('btn-clear-icon');
+  if (pickIconBtn && iconFileInput) {
+    pickIconBtn.addEventListener('click', () => iconFileInput.click());
+    iconFileInput.addEventListener('change', async () => {
+      const file = iconFileInput.files && iconFileInput.files[0];
+      if (!file) return;
+      try {
+        editorIcon = await readIconFromFile(file);
+        renderEditorIcon();
+      } catch (err) {
+        toast(err.message || '读取图片失败');
+        iconFileInput.value = '';
+      }
+    });
+  }
+  if (clearIconBtn) {
+    clearIconBtn.addEventListener('click', () => {
+      editorIcon = '';
+      renderEditorIcon();
+    });
+  }
+  const titleInput = $('f-title');
+  if (titleInput) titleInput.addEventListener('input', () => { if (!editorIcon) renderEditorIcon(); });
   $('f-password').addEventListener('input', () => {
     renderStrength($('f-password').value, $('pw-strength-fill'), $('pw-strength-label'));
   });
@@ -3502,6 +3628,16 @@ function bindEvents() {
       const btn = event.target.closest('button[data-value]');
       if (!btn) return;
       applyTheme(btn.dataset.value, true);
+    });
+  }
+
+  // 列表显示大小：标准 / 大 / 超大
+  const sizeSeg = $('s-list-size-seg');
+  if (sizeSeg) {
+    sizeSeg.addEventListener('click', (event) => {
+      const btn = event.target.closest('button[data-value]');
+      if (!btn) return;
+      applyListSize(btn.dataset.value, true);
     });
   }
 
@@ -4333,6 +4469,7 @@ function mountKeyboardAvoidance() {
     seenVersion = ui.seenVersion || '';
     applyTheme(THEMES.includes(ui.theme) ? ui.theme : 'auto', false);
     applyLanguage(ui.language || 'zh-Hans', false);
+    applyListSize(ui.listSize, false);
   } catch { APP_PLATFORM = 'web'; }
   renderLanguageList();
   initNativeTabBar();
